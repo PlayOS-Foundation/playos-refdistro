@@ -42,10 +42,10 @@
 #define LV_USE_MSGBOX 1
 
 /* ── Memory ────────────────────────────────────────────────────────────────
- * The shell's Settings screen builds a large widget tree (tabview + the
- * 32-row network AP pool), which exhausts the 64 KiB default and crashes
- * LVGL's allocator. 512 KiB leaves ample headroom for the shell and OSK. */
-#define LV_MEM_SIZE (512 * 1024U)
+ * The Settings screen builds a large widget tree (tabview + the 32-row
+ * network AP pool) and the concept home decodes a 960x540 backdrop PNG plus
+ * game icons, all from the LVGL heap. 8 MiB leaves ample headroom. */
+#define LV_MEM_SIZE (8 * 1024 * 1024U)
 
 /* ── Text entry (the OSK this work supports) ──────────────────────────────── */
 #define LV_USE_TEXTAREA 1
@@ -55,6 +55,14 @@
  * Game icons are PNG files under /data/games/<id>/assets/; lodepng (bundled)
  * decodes them for lv_image at runtime. */
 #define LV_USE_LODEPNG 1
+
+/* ── Filesystem ────────────────────────────────────────────────────────────
+ * lv_image opens PNG paths (game icons, the concept backdrop) through the
+ * POSIX driver; shell_lvgl_init() calls lv_fs_posix_init() once. Absolute
+ * paths ("/data/...") resolve to the '/' driver letter. */
+#define LV_USE_FS_POSIX 1
+#define LV_FS_POSIX_LETTER '/'
+#define LV_FS_POSIX_PATH "/"
 
 /* ── Controller navigation ────────────────────────────────────────────────── */
 #define LV_USE_GROUP 1

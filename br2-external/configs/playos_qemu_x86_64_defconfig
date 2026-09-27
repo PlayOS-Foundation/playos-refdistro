@@ -68,6 +68,7 @@ BR2_PACKAGE_PLAYOS_COMPOSITOR=y
 BR2_PACKAGE_PLAYOS_SHELL=y
 # Sprint 18: compile the LVGL shell layer into the QEMU dev image so the
 # /data/config/lvgl-shell marker can be exercised without a device.
+BR2_PACKAGE_PLAYOS_LVGL=y
 BR2_PACKAGE_PLAYOS_SHELL_LVGL_SPIKE=y
 BR2_PACKAGE_PLAYOS_RAYLIB=y
 BR2_PACKAGE_PLAYOS_OVERLAY=y

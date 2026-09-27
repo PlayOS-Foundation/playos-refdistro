@@ -20,7 +20,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=d3eb06a152112120f0914f192dfa30b9bb39e5fb  # S18 T10 + on-device feedback (L1/R1 tabs); T9 Recovery; T8 Network; T7 Game Detail; T6 Library; T5 Settings+Appearance; T4 Home; marketplace + S21 + Parts XV/XVI + S25/S26/S27 + impl-order
+PLAYOS_SPEC_COMMIT=45dc008bc6446af2895f1ea0bdd88c1384dbbc03  # S18 T10 + on-device feedback (L1/R1 tabs); T9 Recovery; T8 Network; T7 Game Detail; T6 Library; T5 Settings+Appearance; T4 Home; marketplace + S21 + Parts XV/XVI + S25/S26/S27 + impl-order
 PLAYOS_PLATFORM_API_COMMIT=f0a2dc3ec9ed01b75ee8c1dccf49a65aaba037c2  # OSK text-entry API (S17)
 PLAYOS_RUNTIME_COMMIT=0325763473694fb72e527e4c475fbfc09ef5d8d3  # protocol: playos_text_v1 + overlay v2 osk
 PLAYOS_INIT_COMMIT=6a4425c09322422d8120251ab56855804ae40260  # supervisor.c restored + text-entry IPC types (S17 step 3)

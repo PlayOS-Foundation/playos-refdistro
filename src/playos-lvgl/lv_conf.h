@@ -45,6 +45,11 @@
 #define LV_USE_TEXTAREA 1
 #define LV_USE_KEYBOARD 1
 
+/* ── Image decoding ────────────────────────────────────────────────────────
+ * Game icons are PNG files under /data/games/<id>/assets/; lodepng (bundled)
+ * decodes them for lv_image at runtime. */
+#define LV_USE_LODEPNG 1
+
 /* ── Controller navigation ────────────────────────────────────────────────── */
 #define LV_USE_GROUP 1
 #define LV_USE_GRIDNAV 1

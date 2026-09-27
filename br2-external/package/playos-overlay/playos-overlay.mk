@@ -11,7 +11,7 @@
 PLAYOS_OVERLAY_VERSION = 0.1.0
 PLAYOS_OVERLAY_SITE = $(BR2_EXTERNAL_PlayOS_PATH)/../src/playos-overlay
 PLAYOS_OVERLAY_SITE_METHOD = local
-PLAYOS_OVERLAY_DEPENDENCIES = wayland wayland-protocols mesa3d playos-platform-api playos-runtime playos-raylib
+PLAYOS_OVERLAY_DEPENDENCIES = wayland wayland-protocols mesa3d playos-platform-api playos-runtime playos-raylib playos-lvgl
 PLAYOS_OVERLAY_INSTALL_STAGING = NO
 
 PLAYOS_OVERLAY_CONF_OPTS = \

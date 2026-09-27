@@ -1,0 +1,339 @@
+/*
+ * playos-overlay/osk.c — Sprint 17 on-screen keyboard (overlay-rendered).
+ *
+ * The overlay owns the keyboard so an untrusted game cannot present a fake one
+ * (ADR-0013). The compositor raises it over the foreground game or the shell
+ * (playos_overlay_v1 osk_show); the overlay owns the edit buffer and publishes
+ * every change and the final commit back over the same interface, which the
+ * compositor relays to the requester only.
+ *
+ * Rendering is the Sprint 22 Path 1 pattern, verified on the Ally: LVGL draws
+ * into an RGB888 buffer whose flush_cb uploads into a raylib texture (B,G,R ->
+ * R,G,B swap included), and raylib composites that texture in the same
+ * EndDrawing() that pumps the frame.
+ *
+ * Input: touch (libplayos, evdev) drives a pointer indev; the controller the
+ * overlay already decodes drives a keypad indev for d-pad + A/B.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "osk.h"
+
+#include <lvgl.h>
+#include <raylib.h>
+
+#include "playos/playos_input.h"
+
+#include <stdio.h>
+#include <string.h>
+
+/* ── State ──────────────────────────────────────────────────────────── */
+
+struct osk_state {
+    int          w, h;
+    bool         inited;
+    bool         visible;
+
+    Texture2D    tex;
+    lv_display_t *disp;
+    uint8_t      *buf;
+
+    lv_obj_t     *prompt_label;
+    lv_obj_t     *ta;      /* textarea: the edit buffer */
+    lv_obj_t     *kb;      /* keyboard */
+    lv_group_t   *group;
+    lv_indev_t   *ptr;
+    lv_indev_t   *keypad;
+
+    /* Results, drained by the overlay's frame loop. */
+    int          pending_changed;
+    int          pending_commit;
+    int          pending_cancel;
+    char         out[PLAYOS_TEXT_MAX];
+
+    /* Controller state, refreshed by osk_set_input() each frame. */
+    int          a, b, up, down, left, right;
+};
+
+static struct osk_state g;
+
+/* ── Colour-correct flush (Sprint 22 finding) ───────────────────────── */
+
+static void
+flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+{
+    int32_t w = area->x2 - area->x1 + 1;
+    int32_t h = area->y2 - area->y1 + 1;
+
+    /* LVGL RGB888 is B,G,R in memory; raylib's R8G8B8 is R,G,B. */
+    {
+        uint8_t *px = px_map;
+        size_t   n  = (size_t)w * (size_t)h;
+
+        for (size_t i = 0; i < n; i++, px += 3) {
+            uint8_t tmp = px[0];
+            px[0] = px[2];
+            px[2] = tmp;
+        }
+    }
+
+    UpdateTextureRec(g.tex,
+                     (Rectangle){ (float)area->x1, (float)area->y1,
+                                  (float)w, (float)h },
+                     px_map);
+    lv_display_flush_ready(disp);
+}
+
+/* ── Input ──────────────────────────────────────────────────────────── */
+
+static void
+ptr_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    PlayOSTouchPoint pts[PLAYOS_TOUCH_POINT_MAX];
+    int n;
+
+    (void)indev;
+
+    n = playos_input_get_touch_state(pts, PLAYOS_TOUCH_POINT_MAX);
+    for (int i = 0; i < n; i++) {
+        if (!pts[i].active)
+            continue;
+
+        data->point.x = (int32_t)(pts[i].x * (float)g.w);
+        data->point.y = (int32_t)(pts[i].y * (float)g.h);
+        data->state   = LV_INDEV_STATE_PRESSED;
+        return;
+    }
+
+    data->state = LV_INDEV_STATE_RELEASED;
+}
+
+/* One key per poll, like the Sprint 22 keypad device. The arrows move focus on
+ * a button matrix (the widget convention), ENTER activates, ESC is back. */
+static void
+keypad_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    static uint32_t last_key;
+
+    (void)indev;
+
+    if (g.left || g.up)
+        data->key = LV_KEY_LEFT;
+    else if (g.right || g.down)
+        data->key = LV_KEY_RIGHT;
+    else if (g.a)
+        data->key = LV_KEY_ENTER;
+    else if (g.b)
+        data->key = LV_KEY_ESC;
+    else {
+        data->key   = last_key;
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
+
+    last_key    = data->key;
+    data->state = LV_INDEV_STATE_PRESSED;
+}
+
+/* ── LVGL events ────────────────────────────────────────────────────── */
+
+static void
+ta_event_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED)
+        return;
+
+    const char *txt = lv_textarea_get_text(g.ta);
+
+    snprintf(g.out, sizeof(g.out), "%s", txt ? txt : "");
+    g.pending_changed = 1;
+}
+
+static void
+kb_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+
+    if (code == LV_EVENT_READY) {
+        const char *txt = lv_textarea_get_text(g.ta);
+
+        snprintf(g.out, sizeof(g.out), "%s", txt ? txt : "");
+        g.pending_commit = 1;
+    } else if (code == LV_EVENT_CANCEL) {
+        g.pending_cancel = 1;
+    }
+}
+
+/* ── Build / init ───────────────────────────────────────────────────── */
+
+static void
+osk_build(void)
+{
+    lv_obj_t *scr = lv_screen_active();
+
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0C0C10), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
+
+    g.prompt_label = lv_label_create(scr);
+    lv_label_set_text(g.prompt_label, "Enter text");
+    lv_obj_set_style_text_color(g.prompt_label, lv_color_hex(0xE0E6F0),
+                                LV_PART_MAIN);
+    lv_obj_align(g.prompt_label, LV_ALIGN_TOP_MID, 0, 12);
+
+    g.ta = lv_textarea_create(scr);
+    lv_textarea_set_one_line(g.ta, true);
+    lv_textarea_set_max_length(g.ta, 64);
+    lv_obj_set_width(g.ta, lv_pct(80));
+    lv_obj_align(g.ta, LV_ALIGN_TOP_MID, 0, 40);
+    lv_obj_add_event_cb(g.ta, ta_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    g.kb = lv_keyboard_create(scr);
+    lv_obj_set_size(g.kb, lv_pct(100), lv_pct(52));
+    lv_obj_align(g.kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_keyboard_set_textarea(g.kb, g.ta);
+    lv_obj_add_event_cb(g.kb, kb_event_cb, LV_EVENT_ALL, NULL);
+
+    g.group = lv_group_create();
+    lv_group_set_default(g.group);
+    lv_group_add_obj(g.group, g.kb);
+    lv_group_focus_obj(g.kb);
+}
+
+static void
+osk_init(int w, int h)
+{
+    lv_init();
+
+    g.w = w;
+    g.h = h;
+
+    Image img = GenImageColor(w, h, BLACK);
+
+    /* The texture format must match what LVGL hands us (RGB888). */
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+    g.tex = LoadTextureFromImage(img);
+    UnloadImage(img);
+    SetTextureFilter(g.tex, TEXTURE_FILTER_POINT);
+
+    g.buf = (uint8_t *)MemAlloc((size_t)w * (size_t)h * 3);
+
+    g.disp = lv_display_create(w, h);
+    lv_display_set_color_format(g.disp, LV_COLOR_FORMAT_RGB888);
+    lv_display_set_buffers(g.disp, g.buf, NULL, w * h * 3,
+                           LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(g.disp, flush_cb);
+
+    osk_build();
+
+    g.ptr = lv_indev_create();
+    lv_indev_set_type(g.ptr, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(g.ptr, ptr_read_cb);
+
+    g.keypad = lv_indev_create();
+    lv_indev_set_type(g.keypad, LV_INDEV_TYPE_KEYPAD);
+    lv_indev_set_read_cb(g.keypad, keypad_read_cb);
+    lv_indev_set_group(g.keypad, g.group);
+
+    g.inited = true;
+    TraceLog(LOG_INFO, "OSK: LVGL display %dx%d (RGB888)", w, h);
+}
+
+/* ── Public interface ───────────────────────────────────────────────── */
+
+void
+osk_show(int w, int h, const char *prompt, uint32_t max_len, int masked)
+{
+    if (!g.inited || g.w != w || g.h != h) {
+        if (g.inited)
+            return;   /* resized hot: not supported yet, keep the old display */
+        osk_init(w, h);
+    }
+
+    g.visible        = true;
+    g.pending_changed = 0;
+    g.pending_commit  = 0;
+    g.pending_cancel  = 0;
+    g.out[0]          = '\0';
+
+    lv_label_set_text(g.prompt_label,
+                      (prompt && prompt[0]) ? prompt : "Enter text");
+    lv_textarea_set_max_length(g.ta, max_len ? (uint32_t)max_len : 64u);
+    lv_textarea_set_password_mode(g.ta, masked ? true : false);
+    lv_textarea_set_text(g.ta, "");
+    lv_group_focus_obj(g.kb);
+
+    TraceLog(LOG_INFO, "OSK: raised (%s, max_len=%u)",
+             masked ? "masked" : "plain", (unsigned)max_len);
+}
+
+void
+osk_hide(void)
+{
+    if (!g.visible)
+        return;
+
+    g.visible = false;
+    lv_textarea_set_text(g.ta, "");
+    g.pending_changed = 0;
+    g.pending_commit  = 0;
+    g.pending_cancel  = 0;
+    TraceLog(LOG_INFO, "OSK: lowered");
+}
+
+bool
+osk_visible(void)
+{
+    return g.visible;
+}
+
+void
+osk_set_input(int a, int b, int up, int down, int left, int right)
+{
+    g.a = a; g.b = b; g.up = up; g.down = down; g.left = left; g.right = right;
+}
+
+void
+osk_frame(float dt_seconds)
+{
+    if (!g.visible)
+        return;
+
+    lv_tick_inc((uint32_t)(dt_seconds * 1000.0f));
+    lv_timer_handler();
+    DrawTexture(g.tex, 0, 0, WHITE);
+}
+
+int
+osk_take_changed(char *out, size_t outsz)
+{
+    if (!g.pending_changed)
+        return 0;
+
+    g.pending_changed = 0;
+    if (out && outsz)
+        snprintf(out, outsz, "%s", g.out);
+    return 1;
+}
+
+int
+osk_take_commit(char *out, size_t outsz)
+{
+    if (!g.pending_commit)
+        return 0;
+
+    g.pending_commit = 0;
+    if (out && outsz)
+        snprintf(out, outsz, "%s", g.out);
+    return 1;
+}
+
+int
+osk_take_cancel(void)
+{
+    if (!g.pending_cancel)
+        return 0;
+
+    g.pending_cancel = 0;
+    return 1;
+}

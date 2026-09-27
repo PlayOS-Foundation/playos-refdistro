@@ -46,6 +46,8 @@
 #include "playos-v1-client-protocol.h"
 #include "playos-runtime/trusted_control.h"
 #include "playos/playos.h"
+#include "playos/playos_input.h"
+#include "osk.h"
 
 /* ── Raylib PlayOS backend accessors ─────────────────────────────────────
  * Declared here because the vendored raylib builds the PlayOS backend
@@ -108,6 +110,13 @@ struct overlay_state {
      * blocks waiting for a frame callback then, so the evdev queue fills up),
      * and acting on them dismissed the menu instantly. Throw that poll away. */
     int               just_shown;
+
+    /* Sprint 17: a pending OSK request, applied on about_to_show so the output
+     * geometry from output_info is already known. */
+    int               osk_pending;
+    char              osk_prompt[128];
+    uint32_t          osk_max_len;
+    uint32_t          osk_masked;
 };
 
 /* ── playos_overlay_v1 listener ───────────────────────────────────────── */
@@ -138,6 +147,14 @@ overlay_handle_about_to_show(void *data, struct playos_overlay_v1 *overlay)
     st->status_valid =
         (playos_trusted_query_status(-1, st->status_buf,
                                      sizeof(st->status_buf)) == 0);
+
+    /* Sprint 17: raise the OSK if a text request is pending. output_info has
+     * already delivered the geometry by the time this event arrives. */
+    if (st->osk_pending) {
+        osk_show(st->output_width, st->output_height, st->osk_prompt,
+                 st->osk_max_len, st->osk_masked ? 1 : 0);
+        st->osk_pending = 0;
+    }
 }
 
 static void
@@ -149,6 +166,9 @@ overlay_handle_about_to_hide(void *data, struct playos_overlay_v1 *overlay)
     st->visible = false;
     st->shown_at_valid = false;
     st->quit_hold_start_ms = 0;
+
+    /* Sprint 17: the OSK goes down with the overlay. */
+    osk_hide();
 
     /* Never leave a sub-menu armed across a hide: the next show must start on
      * the top-level pause menu. */
@@ -169,10 +189,42 @@ overlay_handle_output_info(void *data, struct playos_overlay_v1 *overlay,
     st->scale_100 = scale_100;
 }
 
+/* Sprint 17 (v2): the compositor asks for the OSK. Remember the request; it is
+ * applied on about_to_show (or immediately if the overlay is already up). */
+static void
+overlay_handle_osk_show(void *data, struct playos_overlay_v1 *overlay,
+                        const char *prompt, uint32_t max_len, uint32_t masked)
+{
+    (void)overlay;
+    struct overlay_state *st = data;
+
+    snprintf(st->osk_prompt, sizeof(st->osk_prompt), "%s",
+             prompt ? prompt : "");
+    st->osk_max_len = max_len;
+    st->osk_masked  = masked;
+    st->osk_pending = 1;
+
+    if (st->visible) {
+        osk_show(st->output_width, st->output_height, st->osk_prompt,
+                 st->osk_max_len, st->osk_masked ? 1 : 0);
+        st->osk_pending = 0;
+    }
+}
+
+static void
+overlay_handle_osk_hide(void *data, struct playos_overlay_v1 *overlay)
+{
+    (void)data;
+    (void)overlay;
+    osk_hide();
+}
+
 static const struct playos_overlay_v1_listener overlay_listener = {
     .about_to_show = overlay_handle_about_to_show,
     .about_to_hide = overlay_handle_about_to_hide,
     .output_info  = overlay_handle_output_info,
+    .osk_show     = overlay_handle_osk_show,
+    .osk_hide     = overlay_handle_osk_hide,
 };
 
 /* ── Direct evdev controller input ───────────────────────────────────────
@@ -482,6 +534,10 @@ main(int argc, char *argv[])
             st.quit_hold_start_ms = 0;
         }
 
+        /* Sprint 17: feed the OSK's keypad device from the decoded gamepad. */
+        osk_set_input(a_pressed, b_pressed, vol_up_pressed, vol_down_pressed,
+                      dpad_left_pressed, dpad_right_pressed);
+
         /* Read the system master volume once per frame for the card and
          * use it as the baseline for d-pad volume steps. */
         PlayOSAudioInfo audio_info;
@@ -502,7 +558,9 @@ main(int argc, char *argv[])
                 st.mode = OVERLAY_MODE_POWER;
         }
 
-        if (st.mode == OVERLAY_MODE_POWER) {
+        if (osk_visible()) {
+            /* Sprint 17: the OSK owns the controller while it is up. */
+        } else if (st.mode == OVERLAY_MODE_POWER) {
             if (vol_up_pressed) {
                 if (st.power_cursor > 0)
                     st.power_cursor--;
@@ -611,7 +669,10 @@ main(int argc, char *argv[])
         BeginDrawing();
         ClearBackground((Color){ 12, 12, 16, 255 });
 
-        if (st.visible) {
+        if (osk_visible()) {
+            /* Sprint 17: the OSK replaces the pause menu while it is up. */
+            osk_frame(GetFrameTime());
+        } else if (st.visible) {
             int w = GetScreenWidth();
             int h = GetScreenHeight();
             int margin = w / 40;
@@ -759,6 +820,25 @@ main(int argc, char *argv[])
         }
 
         EndDrawing();
+
+        /* Sprint 17: publish OSK results to the compositor, which relays them
+         * to the requester and nowhere else. */
+        if (overlay) {
+            char osk_text[PLAYOS_TEXT_MAX];
+
+            if (osk_take_changed(osk_text, sizeof(osk_text))) {
+                playos_overlay_v1_osk_changed(overlay, osk_text);
+                platform_playos_flush();
+            } else if (osk_take_commit(osk_text, sizeof(osk_text))) {
+                playos_overlay_v1_osk_commit(overlay, osk_text);
+                platform_playos_flush();
+                osk_hide();
+            } else if (osk_take_cancel()) {
+                playos_overlay_v1_osk_cancel(overlay);
+                platform_playos_flush();
+                osk_hide();
+            }
+        }
 
         /* One-time bootstrap: the Realtek codec powers up with its speaker
          * volume at minimum and the speaker pin muted. The mixer card may not

@@ -62,9 +62,20 @@ find_path(PLAYOS_INCLUDE_DIR playos/playos.h
     HINTS ${CMAKE_SYSROOT}/usr/include
     REQUIRED)
 
+# ── LVGL (shared, installed to staging by playos-lvgl) ──────────────────
+# Sprint 17: the OSK is built from LVGL's keyboard + textarea widgets, using
+# the Path 1 render path the Sprint 22 spike verified on the Ally.
+find_library(LVGL_LIB lvgl
+    HINTS ${CMAKE_SYSROOT}/usr/lib
+    REQUIRED)
+find_path(LVGL_INCLUDE_DIR lvgl.h
+    HINTS ${CMAKE_SYSROOT}/usr/include
+    REQUIRED)
+
 # ── Executable ──────────────────────────────────────────────────────────
 add_executable(playos-overlay
     main.c
+    osk.c
     ${GEN_DIR}/playos-v1-protocol.c)
 add_dependencies(playos-overlay playos-overlay-protocols)
 
@@ -73,6 +84,7 @@ target_include_directories(playos-overlay PRIVATE
     ${RAYLIB_INCLUDE_DIR}
     ${PLAYOS_RUNTIME_INCLUDE_DIR}
     ${PLAYOS_INCLUDE_DIR}
+    ${LVGL_INCLUDE_DIR}
     ${WAYLAND_CLIENT_INCLUDE_DIRS}
 )
 
@@ -85,6 +97,7 @@ target_link_libraries(playos-overlay PRIVATE
     ${RAYLIB_LIB}
     ${PLAYOS_TRUSTED_LIB}
     ${PLAYOS_LIB}
+    ${LVGL_LIB}
     m
 )
 

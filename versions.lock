@@ -26,7 +26,7 @@ PLAYOS_RUNTIME_COMMIT=0325763473694fb72e527e4c475fbfc09ef5d8d3  # protocol: play
 PLAYOS_INIT_COMMIT=6a4425c09322422d8120251ab56855804ae40260  # supervisor.c restored + text-entry IPC types (S17 step 3)
 PLAYOS_COMPOSITOR_COMMIT=ac09ca2c2b8fed13fa8344083618ca06f85f1fc9  # OSK text broker (S17)
 PLAYOS_SHELL_COMMIT=309d71667e1ac2c3e36f540649442248798cf653  # OSK transport + OSK-based Wi-Fi passphrase + Montserrat 40 (S17)
-PLAYOS_SAMPLES_COMMIT=fdbb2cce199f74261b1a8fb02d85df65f18820ac  # touch-demo sample
+PLAYOS_SAMPLES_COMMIT=e709f74357ba4af52fd6474fb4bbaf46d8bf1190  # touch-demo + osk-demo samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 
 # ── Key dependencies ──────────────────────────────────────────────────────

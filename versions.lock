@@ -20,12 +20,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=f3dcda7635480dd497a7c7e8c096975e0e81a2f3  # S18 T3 + marketplace + S21 profiles + Parts XV/XVI + S25/S26/S27
+PLAYOS_SPEC_COMMIT=b8fc9f8a10c246e40cf3f78d1df15c96bb64d059  # S18 T4 done (LVGL Home + QEMU evidence); marketplace + S21 profiles + Parts XV/XVI + S25/S26/S27
 PLAYOS_PLATFORM_API_COMMIT=f0a2dc3ec9ed01b75ee8c1dccf49a65aaba037c2  # OSK text-entry API (S17)
 PLAYOS_RUNTIME_COMMIT=0325763473694fb72e527e4c475fbfc09ef5d8d3  # protocol: playos_text_v1 + overlay v2 osk
 PLAYOS_INIT_COMMIT=6a4425c09322422d8120251ab56855804ae40260  # supervisor.c restored + text-entry IPC types (S17 step 3)
 PLAYOS_COMPOSITOR_COMMIT=ac09ca2c2b8fed13fa8344083618ca06f85f1fc9  # OSK text broker (S17)
-PLAYOS_SHELL_COMMIT=01092ecbb1192813abfcf5fa252573b348bde77f  # S18 T3: Blue/Dark theme subsystem; T2 LVGL core; OSK + Wi-Fi OSK + Montserrat 40 + LAN row (S17)
+PLAYOS_SHELL_COMMIT=6f856dbc8c60b8948fc71bd2ddab5ca9e5fb893c  # S18 T4: LVGL Home screen; T3 theme subsystem; T2 LVGL core; OSK + Wi-Fi OSK + Montserrat 40 + LAN row (S17)
 PLAYOS_SAMPLES_COMMIT=e709f74357ba4af52fd6474fb4bbaf46d8bf1190  # touch-demo + osk-demo samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

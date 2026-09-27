@@ -8,9 +8,10 @@
  * compositor relays to the requester only.
  *
  * Rendering is the Sprint 22 Path 1 pattern, verified on the Ally: LVGL draws
- * into an RGB888 buffer whose flush_cb uploads into a raylib texture (B,G,R ->
- * R,G,B swap included), and raylib composites that texture in the same
- * EndDrawing() that pumps the frame.
+ * into an ARGB8888 buffer whose flush_cb uploads into a raylib texture (B,G,R ->
+ * R,G,B swap included, alpha kept), and raylib composites that texture in the
+ * same EndDrawing() that pumps the frame. The buffer carries alpha so the
+ * keyboard can be translucent over the game or shell beneath it.
  *
  * Input: touch (libplayos, evdev) drives a pointer indev; the controller the
  * overlay already decodes drives a keypad indev for d-pad + A/B.
@@ -66,12 +67,14 @@ flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     int32_t w = area->x2 - area->x1 + 1;
     int32_t h = area->y2 - area->y1 + 1;
 
-    /* LVGL RGB888 is B,G,R in memory; raylib's R8G8B8 is R,G,B. */
+    /* LVGL ARGB8888 is stored B,G,R,A in memory; raylib's R8G8B8A8 is R,G,B,A.
+     * Swap the outer colour bytes and keep alpha, so the keyboard composites
+     * over what is beneath the overlay instead of covering it. */
     {
         uint8_t *px = px_map;
         size_t   n  = (size_t)w * (size_t)h;
 
-        for (size_t i = 0; i < n; i++, px += 3) {
+        for (size_t i = 0; i < n; i++, px += 4) {
             uint8_t tmp = px[0];
             px[0] = px[2];
             px[2] = tmp;
@@ -172,8 +175,9 @@ osk_build(void)
 {
     lv_obj_t *scr = lv_screen_active();
 
-    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0C0C10), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
+    /* Transparent, so the game or shell beneath the overlay stays visible
+     * around the keyboard. The keyboard's own widgets are opaque. */
+    lv_obj_set_style_bg_opa(scr, LV_OPA_TRANSP, LV_PART_MAIN);
 
     g.prompt_label = lv_label_create(scr);
     lv_label_set_text(g.prompt_label, "Enter text");
@@ -213,19 +217,21 @@ osk_init(int w, int h)
     g.w = w;
     g.h = h;
 
-    Image img = GenImageColor(w, h, BLACK);
+    Image img = GenImageColor(w, h, BLANK);
 
-    /* The texture format must match what LVGL hands us (RGB888). */
-    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+    /* The texture format must match what LVGL hands us. ARGB8888 (not RGB888)
+     * so the transparent parts of the screen really are transparent: the
+     * keyboard then composites over whatever is beneath the overlay. */
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     g.tex = LoadTextureFromImage(img);
     UnloadImage(img);
     SetTextureFilter(g.tex, TEXTURE_FILTER_POINT);
 
-    g.buf = (uint8_t *)MemAlloc((size_t)w * (size_t)h * 3);
+    g.buf = (uint8_t *)MemAlloc((size_t)w * (size_t)h * 4);
 
     g.disp = lv_display_create(w, h);
-    lv_display_set_color_format(g.disp, LV_COLOR_FORMAT_RGB888);
-    lv_display_set_buffers(g.disp, g.buf, NULL, w * h * 3,
+    lv_display_set_color_format(g.disp, LV_COLOR_FORMAT_ARGB8888);
+    lv_display_set_buffers(g.disp, g.buf, NULL, w * h * 4,
                            LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(g.disp, flush_cb);
 

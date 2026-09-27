@@ -667,7 +667,13 @@ main(int argc, char *argv[])
         }
 
         BeginDrawing();
-        ClearBackground((Color){ 12, 12, 16, 255 });
+
+        /* The OSK is transparent so the game or shell beneath it stays
+         * visible; the pause menu stays opaque. */
+        if (osk_visible())
+            ClearBackground(BLANK);
+        else
+            ClearBackground((Color){ 12, 12, 16, 255 });
 
         if (osk_visible()) {
             /* Sprint 17: the OSK replaces the pause menu while it is up. */

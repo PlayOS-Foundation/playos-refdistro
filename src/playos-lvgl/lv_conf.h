@@ -43,6 +43,9 @@
 /* ── Fonts ────────────────────────────────────────────────────────────────── */
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_20 1
+/* Sprint 17: the OSK renders its keys and the typed text at 40 (double the
+ * default 20) so it is legible on the handheld panel. */
+#define LV_FONT_MONTSERRAT_40 1
 #define LV_FONT_DEFAULT &lv_font_montserrat_20
 
 #endif /* LV_CONF_H */

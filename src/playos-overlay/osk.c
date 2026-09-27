@@ -187,12 +187,17 @@ osk_build(void)
     lv_obj_set_width(g.ta, lv_pct(80));
     lv_obj_align(g.ta, LV_ALIGN_TOP_MID, 0, 40);
     lv_obj_add_event_cb(g.ta, ta_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    /* Double the default 20 so the typed text is legible on the panel. */
+    lv_obj_set_style_text_font(g.ta, &lv_font_montserrat_40, LV_PART_MAIN);
 
     g.kb = lv_keyboard_create(scr);
     lv_obj_set_size(g.kb, lv_pct(100), lv_pct(52));
     lv_obj_align(g.kb, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_keyboard_set_textarea(g.kb, g.ta);
     lv_obj_add_event_cb(g.kb, kb_event_cb, LV_EVENT_ALL, NULL);
+    /* Same for the key glyphs. The button matrix keeps its percentage layout;
+     * only the glyphs grow. */
+    lv_obj_set_style_text_font(g.kb, &lv_font_montserrat_40, LV_PART_MAIN);
 
     g.group = lv_group_create();
     lv_group_set_default(g.group);

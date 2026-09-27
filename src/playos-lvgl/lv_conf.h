@@ -1,10 +1,11 @@
 /**
- * Minimal LVGL configuration for the PlayOS shell spike (Sprint 22, Path 1).
+ * Minimal LVGL configuration for the PlayOS shell (Sprint 18, Path 1).
  *
  * Deliberately minimal: LVGL 9 falls back to sensible defaults in
  * lv_conf_internal.h for anything not set here, so this file only states what the
- * spike actually needs. Colour depth matches raylib's RGBA8 texture, and the
- * widgets enabled are the ones the spike's screen and the planned OSK use.
+ * shell actually needs. Colour depth matches raylib's RGBA8 texture, and the
+ * widgets enabled are the built-in set the Sprint 18 port composes — no custom
+ * widgets, no custom drawing.
  */
 #ifndef LV_CONF_H
 #define LV_CONF_H
@@ -17,7 +18,7 @@
 
 /* Portable software rendering only: LVGL's default auto-detect selected the ARM
  * Helium assembly blend on this x86-64 cross build and failed to assemble it. NONE
- * is the portable C path and the honest choice for a spike. */
+ * is the portable C path and the honest choice for a widget layer. */
 #define LV_USE_DRAW_SW_ASM LV_DRAW_SW_ASM_NONE
 
 /* ── Logging (routed through LVGL's own log, off by default) ───────────────── */
@@ -25,14 +26,22 @@
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
 #define LV_LOG_PRINTF 1
 
-/* ── Widgets the spike uses ───────────────────────────────────────────────── */
+/* ── Widgets the shell uses (Sprint 18: LVGL's built-in set only) ──────────── */
 #define LV_USE_LABEL 1
 #define LV_USE_BUTTON 1
+#define LV_USE_BUTTONMATRIX 1
 #define LV_USE_LIST 1
 #define LV_USE_IMAGE 1
 #define LV_USE_BAR 1
+#define LV_USE_TABVIEW 1
+#define LV_USE_DROPDOWN 1
+#define LV_USE_SWITCH 1
+#define LV_USE_ROLLER 1
+#define LV_USE_SPINBOX 1
+#define LV_USE_SPINNER 1
+#define LV_USE_MSGBOX 1
 
-/* ── Text entry (the OSK this work is for) ────────────────────────────────── */
+/* ── Text entry (the OSK this work supports) ──────────────────────────────── */
 #define LV_USE_TEXTAREA 1
 #define LV_USE_KEYBOARD 1
 
@@ -43,8 +52,10 @@
 /* ── Fonts ────────────────────────────────────────────────────────────────── */
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_20 1
-/* Sprint 17: the OSK renders its keys and the typed text at 40 (double the
- * default 20) so it is legible on the handheld panel. */
+/* Sprint 18: 24-28 px body text and 40 px headers at 1080p (the OSK already
+ * ships 40 for its keys and the typed text). */
+#define LV_FONT_MONTSERRAT_24 1
+#define LV_FONT_MONTSERRAT_28 1
 #define LV_FONT_MONTSERRAT_40 1
 #define LV_FONT_DEFAULT &lv_font_montserrat_20
 

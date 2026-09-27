@@ -41,6 +41,12 @@
 #define LV_USE_SPINNER 1
 #define LV_USE_MSGBOX 1
 
+/* ── Memory ────────────────────────────────────────────────────────────────
+ * The shell's Settings screen builds a large widget tree (tabview + the
+ * 32-row network AP pool), which exhausts the 64 KiB default and crashes
+ * LVGL's allocator. 512 KiB leaves ample headroom for the shell and OSK. */
+#define LV_MEM_SIZE (512 * 1024U)
+
 /* ── Text entry (the OSK this work supports) ──────────────────────────────── */
 #define LV_USE_TEXTAREA 1
 #define LV_USE_KEYBOARD 1

@@ -59,6 +59,11 @@ struct osk_state {
 
 static struct osk_state g;
 
+/* Upload-volume counters, so the log can show that PARTIAL mode really does
+ * send sub-rects rather than the whole screen (Sprint 22). */
+static unsigned long flush_rects;
+static unsigned long flush_pixels;
+
 /* ── Colour-correct flush (Sprint 22 finding) ───────────────────────── */
 
 static void
@@ -66,6 +71,9 @@ flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
     int32_t w = area->x2 - area->x1 + 1;
     int32_t h = area->y2 - area->y1 + 1;
+
+    flush_rects++;
+    flush_pixels += (unsigned long)w * (unsigned long)h;
 
     /* LVGL ARGB8888 is stored B,G,R,A in memory; raylib's R8G8B8A8 is R,G,B,A.
      * Swap the outer colour bytes and keep alpha, so the keyboard composites
@@ -231,8 +239,12 @@ osk_init(int w, int h)
 
     g.disp = lv_display_create(w, h);
     lv_display_set_color_format(g.disp, LV_COLOR_FORMAT_ARGB8888);
+    /* PARTIAL: LVGL renders and flushes only the invalidated rectangles, so
+     * typing (a textarea change, the cursor blink) uploads a small sub-rect
+     * into the texture instead of the whole 1920x1080 ARGB buffer. The buffer
+     * itself is still full-size. FULL mode re-uploaded ~8 MB per invalidate. */
     lv_display_set_buffers(g.disp, g.buf, NULL, w * h * 4,
-                           LV_DISPLAY_RENDER_MODE_FULL);
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(g.disp, flush_cb);
 
     osk_build();
@@ -274,6 +286,11 @@ osk_show(int w, int h, const char *prompt, uint32_t max_len, int masked)
     lv_textarea_set_text(g.ta, "");
     lv_group_focus_obj(g.kb);
 
+    /* PARTIAL mode only repaints invalidated areas and the texture persists
+     * between frames, so repaint the whole screen on raise; otherwise the
+     * previous frame's contents would linger. */
+    lv_obj_invalidate(lv_screen_active());
+
     TraceLog(LOG_INFO, "OSK: raised (%s, max_len=%u)",
              masked ? "masked" : "plain", (unsigned)max_len);
 }
@@ -313,6 +330,27 @@ osk_frame(float dt_seconds)
     lv_tick_inc((uint32_t)(dt_seconds * 1000.0f));
     lv_timer_handler();
     DrawTexture(g.tex, 0, 0, WHITE);
+
+    /* Upload-volume evidence for the PARTIAL change (Sprint 22). Logs only
+     * while something actually flushed, i.e. while the user is typing. */
+    {
+        static double acc;
+
+        acc += (double)dt_seconds;
+        if (acc >= 2.0) {
+            if (flush_rects)
+                TraceLog(LOG_INFO,
+                         "OSK: %lu flush rects, avg %.1f KiB each "
+                         "(a full frame is %.1f KiB)",
+                         flush_rects,
+                         (double)flush_pixels * 4.0 /
+                             (double)flush_rects / 1024.0,
+                         (double)g.w * (double)g.h * 4.0 / 1024.0);
+            flush_rects  = 0;
+            flush_pixels = 0;
+            acc          = 0.0;
+        }
+    }
 }
 
 int

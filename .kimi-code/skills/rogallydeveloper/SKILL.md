@@ -76,6 +76,25 @@ python3 playos_dev.py --host $target rollback
 It fetches the per-boot token and opens the SSH tunnel itself. If the host key changed after
 a reinstall, pass `--ssh-known-hosts ~/.ssh/known_hosts` (after `ssh-keygen -R <ip>`).
 
+### Screenshot every panel without a controller
+
+The shell accepts a dev-only start screen (`PLAYOS_DEBUG_SCREEN` env, or the first line of
+`/data/config/shell-debug-screen`). The Ally has no `/dev/uinput`, so this is the only way to
+see panels remotely. Names: `home`, `settings`, `display`, `audio`, `power`, `input`,
+`appearance`, `network`, `system`, `recovery`, `installer`.
+
+```sh
+echo system | ssh root@$target 'cat > /data/config/shell-debug-screen'
+python3 playos_dev.py --host $target restart shell
+sleep 4
+python3 playos_dev.py --host $target shot --out /tmp/ally-system.png
+# OCR is the practical eye on the host:
+tesseract /tmp/ally-system.png - | sed '/^$/d' | head -20
+```
+
+Remove the file (`rm /data/config/shell-debug-screen`) when done so the next boot starts at
+HOME. This validates rendering/layout only — input handling still needs a human on hardware.
+
 ### MCP
 
 Register the stdio server once (user-level config):

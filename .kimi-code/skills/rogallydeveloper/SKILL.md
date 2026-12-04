@@ -1,0 +1,137 @@
+---
+name: rogallydeveloper
+description: ROG Ally on-device dev loop — SSH, network triage, hot-swap a new shell/assets without reflashing, read logs, roll back
+type: prompt
+whenToUse: When asked to SSH to the Ally, run a new shell on device, hot-swap without burning USB, debug why the Ally is unreachable, or verify a UI change on hardware
+arguments:
+  - target
+---
+
+`$target` is the Ally's IP (for example `192.168.0.115`). If it is empty, ask for it;
+start from the refdistro repository:
+
+```sh
+cd /home/nikmes/playos/playos-refdistro
+```
+
+A shell-only change **does not need a new USB image**. Rebuild the target shell, stream it
+to `/data`, bind-mount it over the read-only rootfs, and let `playos-init` restart the shell.
+
+## 1. Confirm it is the Ally, not just any host
+
+```sh
+ping -c2 -W1 $target
+timeout 5 bash -c "echo > /dev/tcp/$target/22" && echo "22 open"
+ssh-keygen -R "$target" 2>/dev/null || true   # reflashed images change host keys
+ssh -o StrictHostKeyChecking=accept-new root@$target \
+  'uname -a; ps w | grep -E "dropbear|playos-(init|shell|compositor)" | grep -v grep'
+```
+
+Expected: Linux `6.12.x`, Dropbear, `playos-compositor`, `playos-shell`. If port 22 is
+closed, the device is not the **dev** image (production has no SSH) or `playos-net` failed.
+
+### Network findings (2026-12-04)
+
+- Wi-Fi can associate and still be useless for host→device traffic: the host's `wlo1` was
+  on the SSID but its gateway was unreachable, and the Ally's `.115` ARP failed. The fix
+  was **USB-C Ethernet**, not Wi-Fi.
+- A USB-C cable from the Ally **directly to the host** is not a network link; the Ally does
+  not expose a USB Ethernet gadget. The USB-C Ethernet adapter must go to the
+  router/switch.
+- After Ethernet came up, `.115` resolved (MAC `00:41:0e:f6:33:23`) and port 22 opened.
+- Read the IP from **Settings → Network** on the Ally; the router client list is the other
+  reliable source.
+
+## 2. Build the target shell and payload
+
+The host build is glibc and will not run on the musl image. Use the Buildroot target:
+
+```sh
+make ally-dev-usb-image          # ensures output/ally/target is current
+rm -rf /tmp/shell-hotswap && mkdir -p /tmp/shell-hotswap
+cp output/ally/target/usr/bin/playos-shell /tmp/shell-hotswap/playos-shell
+cp -a output/ally/target/usr/share/playos-shell/assets /tmp/shell-hotswap/assets
+tar -czf output/ally/images/playos-shell-hotswap.tar.gz -C /tmp/shell-hotswap .
+sha256sum output/ally/images/playos-shell-hotswap.tar.gz
+```
+
+The whole `assets/` tree is included so fonts and `media_bar/icons/` stay available when the
+directory is bind-mounted.
+
+## 3. Copy it — Dropbear has no SFTP server
+
+`scp` fails with `/usr/libexec/sftp-server: not found` on the dev image. Stream over SSH:
+
+```sh
+ssh -o StrictHostKeyChecking=accept-new root@$target \
+  'cat > /data/playos-shell-hotswap.tar.gz' \
+  < output/ally/images/playos-shell-hotswap.tar.gz
+```
+
+(OpenSSH `scp -O` may also work; the cat pipe is the reliable form.)
+
+## 4. Hot-swap and restart
+
+```sh
+ssh -o StrictHostKeyChecking=accept-new root@$target '
+  set -e
+  rm -rf /data/shell-hotswap
+  mkdir -p /data/shell-hotswap
+  tar -xzf /data/playos-shell-hotswap.tar.gz -C /data/shell-hotswap
+  mount --bind /data/shell-hotswap/playos-shell /usr/bin/playos-shell
+  mount --bind /data/shell-hotswap/assets /usr/share/playos-shell/assets
+  echo "old pid: $(pidof playos-shell)"
+  kill $(pidof playos-shell)
+  sleep 3
+  echo "new pid: $(pidof playos-shell)"
+  sha256sum /usr/bin/playos-shell
+  strings /usr/bin/playos-shell | grep -m1 media_bar/icons || true
+  ls /usr/share/playos-shell/assets/media_bar/icons 2>/dev/null || true
+'
+```
+
+`playos-init` supervises the shell; killing it is the restart path. The screen blanks
+briefly. Never bind-mount the compositor or init.
+
+## 5. Verify
+
+```sh
+ssh root@$target '
+  ps w | grep playos-shell | grep -v grep
+  grep -aE "PlayOS Shell|media_bar|media_bar/icons|entering main loop|fps" \
+       /data/log/shell-stderr.log | tail -20
+'
+```
+
+Healthy evidence from 2026-12-04 (Media Bar icons build):
+
+- new shell PID changed (335 → 575)
+- `sha256sum /usr/bin/playos-shell` matched the host target
+- all four icons loaded from `/usr/share/playos-shell/assets/media_bar/icons/`
+- `media_bar: category 0 (Games), games 14`
+- idle `7.4 fps (37 frames, 6.8ms/frame)`
+
+Logs live in `/data/log/` and are append-only across boots: `shell-stderr.log`,
+`compositor-stderr.log`, `init.log`, `boot-marks.log`.
+
+## 6. Rollback
+
+```sh
+ssh root@$target '
+  umount /usr/bin/playos-shell
+  umount /usr/share/playos-shell/assets
+  kill $(pidof playos-shell)
+'
+```
+
+## Persistence
+
+The bind mounts last until reboot; after a reboot the image's original shell returns. To make
+the change permanent, flash the rebuilt image (`ally-images` skill). Burn USB only for
+kernel/initramfs/defconfig/partition changes, dependency changes, or release validation.
+
+## QEMU caveat
+
+QEMU cannot prove Ally frame budget or touch. For QEMU screenshots, use virtio-gpu
+(`-vga none -device virtio-gpu-pci`); default stdvga `Virtual-1` can fail
+`Atomic commit failed: Out of memory` and produce a black capture (G-037).

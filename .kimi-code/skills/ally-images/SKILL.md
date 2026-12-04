@@ -38,6 +38,10 @@ Artifact:
 output/ally/images/playos-ally-dev-usb.img
 ```
 
+For **shell-only** iteration, do not reburn: use the `rogallydeveloper` skill to SSH in and
+bind-mount the new target shell/assets over the read-only rootfs. Burn for kernel/initramfs/
+defconfig changes, dependency changes, or release validation.
+
 ## Production image (no SSH, no debug tools)
 
 ```sh

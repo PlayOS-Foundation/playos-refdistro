@@ -1,16 +1,9 @@
 name: PlayOS Production Build (ROG Ally)
 
+# Image builds are manual-only: a full PlayOS build takes hours and must not run
+# on every push. Trigger a build from the Actions tab (workflow_dispatch).
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'br2-external/**'
-      - 'versions.lock'
-      - 'Makefile'
-      - 'scripts/**'
-      - '.github/workflows/production-build.yml'
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   production-build:

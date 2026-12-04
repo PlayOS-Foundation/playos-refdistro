@@ -93,7 +93,50 @@ ssh -o StrictHostKeyChecking=accept-new root@$target '
 `playos-init` supervises the shell; killing it is the restart path. The screen blanks
 briefly. Never bind-mount the compositor or init.
 
-## 5. Verify
+## 5. Remote screenshot (SIGUSR1)
+
+The shell accepts `SIGUSR1` as a dev-only screenshot trigger. It writes the composited frame
+to `/data/screenshots/playos-<epoch>.png`.
+
+```sh
+ssh root@$target 'kill -USR1 $(pidof playos-shell)'
+sleep 2
+ssh root@$target 'ls -t /data/screenshots/*.png | head -1'
+# pull it (no SFTP on Dropbear):
+ssh root@$target 'cat "$(ls -t /data/screenshots/*.png | head -1)"' > /tmp/ally.png
+```
+
+Then inspect/OCR it locally:
+
+```sh
+file /tmp/ally.png
+tesseract /tmp/ally.png stdout
+```
+
+This is how the S28 Media Bar layout bugs were found: the focused game icon was drawn with its
+left edge on the rail axis (overlapping the label) and rows were painted in index order so
+neighbours covered the focus. Both were fixed in `f62d63f`.
+
+## 6. Rebinding an existing hot-swap (busy mount)
+
+A running shell keeps `/usr/bin/playos-shell` busy: a plain `umount` returns **Resource busy**
+and a second `mount --bind` over the existing mount can fail with `ENOENT`. Use a lazy
+unmount, then bind the new files, then restart:
+
+```sh
+ssh root@$target '
+  umount -l /usr/bin/playos-shell 2>/dev/null || true
+  umount -l /usr/share/playos-shell/assets 2>/dev/null || true
+  mount --bind /data/shell-hotswap/playos-shell /usr/bin/playos-shell
+  mount --bind /data/shell-hotswap/assets /usr/share/playos-shell/assets
+  kill $(pidof playos-shell)
+'
+```
+
+`mount --move` to a file target also failed with `ENOENT` in this BusyBox environment; the
+lazy-unmount path is the reliable one. The old mounts are released after the old shell exits.
+
+## 7. Verify
 
 ```sh
 ssh root@$target '
@@ -114,7 +157,7 @@ Healthy evidence from 2026-12-04 (Media Bar icons build):
 Logs live in `/data/log/` and are append-only across boots: `shell-stderr.log`,
 `compositor-stderr.log`, `init.log`, `boot-marks.log`.
 
-## 6. Rollback
+## 8. Rollback
 
 ```sh
 ssh root@$target '
@@ -124,7 +167,7 @@ ssh root@$target '
 '
 ```
 
-## Persistence
+## 9. Persistence
 
 The bind mounts last until reboot; after a reboot the image's original shell returns. To make
 the change permanent, flash the rebuilt image (`ally-images` skill). Burn USB only for

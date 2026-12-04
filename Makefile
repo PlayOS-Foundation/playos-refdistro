@@ -44,7 +44,8 @@ SCRIPTS_DIR := $(CURDIR)/scripts
 # dirclean them before every build so edits to src/<component> are always
 # picked up (see playos-*.mk SITE_METHOD = local).
 PLAYOS_LOCAL_PACKAGES := playos-init playos-runtime playos-compositor playos-shell \
-	playos-platform-api playos-raylib playos-overlay playos-installer playos-samples
+	playos-platform-api playos-raylib playos-overlay playos-installer playos-samples \
+	playos-devd
 
 # Source shared logging (if present)
 -include $(SCRIPTS_DIR)/lib/playos_log.mk

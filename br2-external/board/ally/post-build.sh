@@ -39,6 +39,10 @@ check_absent "modetest"         /usr/bin/modetest
 check_absent "dropbear sshd"    /usr/sbin/dropbear /usr/bin/dropbear
 check_absent "openssh server"   /usr/sbin/sshd /usr/bin/ssh /usr/bin/sshd
 check_absent "tcpdump"          /usr/sbin/tcpdump /usr/bin/tcpdump
+check_absent "playos-devd"       /usr/sbin/playos-devd
+check_absent "devd marker"       /etc/playos/devd.enable
+check_absent "playos-dev CLI"    /usr/bin/playos-dev
+check_absent "devd token"        /run/playos/devd.token
 
 # Any file under /usr/bin or /usr/sbin that is a known debug helper.
 for f in "${TARGET_DIR}/usr/bin"/* "${TARGET_DIR}/usr/sbin"/* \
@@ -46,7 +50,7 @@ for f in "${TARGET_DIR}/usr/bin"/* "${TARGET_DIR}/usr/sbin"/* \
     [ -e "$f" ] || continue
     base=$(basename "$f")
     case "$base" in
-        busybox|gdbserver|strace|ltrace|evtest|modetest|dropbear|sshd|ssh|tcpdump|stunnel|nc|ncat|socat)
+        busybox|gdbserver|strace|ltrace|evtest|modetest|dropbear|sshd|ssh|tcpdump|playos-devd|stunnel|nc|ncat|socat)
             echo "ERROR: production lint: forbidden binary: /${f#"${TARGET_DIR}"/}" >&2
             fail=1
             ;;

@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.13)
+project(playos-devd C)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+set(DEVD_SOURCES
+    main.c
+    sha256.c
+    third_party/cjson/cJSON.c)
+
+add_executable(playos-devd ${DEVD_SOURCES})
+target_include_directories(playos-devd PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cjson)
+target_compile_options(playos-devd PRIVATE -Wall -Wextra -Wno-unused-parameter)
+
+install(TARGETS playos-devd RUNTIME DESTINATION sbin)
+
+option(BUILD_TESTS "Build host unit tests" OFF)
+if(BUILD_TESTS)
+    enable_testing()
+    add_executable(test_devd
+        tests/test_devd.c
+        main.c
+        sha256.c
+        third_party/cjson/cJSON.c)
+    target_include_directories(test_devd PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cjson)
+    target_compile_definitions(test_devd PRIVATE DEVD_NO_MAIN=1)
+    target_compile_options(test_devd PRIVATE -Wall -Wextra -Wno-unused-parameter
+        -Wno-unused-function -Wno-unused-variable -Wno-format-truncation -Wno-sign-compare)
+    add_test(NAME devd-util COMMAND test_devd)
+endif()

@@ -1,0 +1,7 @@
+config BR2_PACKAGE_PLAYOS_DEVD
+	bool "playos-devd (dev companion)"
+	depends on BR2_PACKAGE_PLAYOS_INIT
+	help
+	  Dev-image-only companion service for verified hot-swap, screenshots,
+	  logs and bench. Never enable in a production image; the production
+	  post-build check fails if this package is present.

@@ -1,0 +1,1826 @@
+/*
+ * playos-devd — dev-only companion service (Sprint 30)
+ *
+ * Speaks the v1 JSON-lines protocol on /run/playos/devd.sock and optionally
+ * 127.0.0.1:7788. It orchestrates verified staging, bind mounts, shell restarts,
+ * screenshots and log streaming. It must never be shipped in production.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "devd.h"
+#include "sha256.h"
+#include "third_party/cjson/cJSON.h"
+
+#include <arpa/inet.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <ifaddrs.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/types.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
+#define DEVD_MAX_FRAME   (1024u * 1024u)
+#define DEVD_MAX_CHUNK   (64u * 1024u)
+#define DEVD_MAX_UPLOAD  (64u * 1024u * 1024u)
+#define DEVD_MAX_CLIENTS 2
+#define DEVD_MAX_LINE    4096
+
+#define DEVD_UNIX        "/run/playos/devd.sock"
+#define DEVD_TOKEN_PATH  "/run/playos/devd.token"
+#define DEVD_READY_PATH  "/run/playos/devd.ready"
+#define DEVD_LOG_PATH    "/data/log/devd.log"
+#define DEVD_STAGING     "/data/devd/staging"
+#define DEVD_HOTSWAP     "/data/shell-hotswap"
+
+static volatile sig_atomic_t g_running = 1;
+static char g_token[65];
+static int g_unix_fd = -1;
+static int g_tcp_fd = -1;
+static unsigned g_stream_seq = 0;
+
+typedef struct {
+    int    active;
+    char   id[32];
+    char   kind[16];
+    char   name[128];
+    char   path[512];
+    int    fd;
+    sha256_ctx sha;
+    off_t  written;
+    off_t  expected;
+    char   expected_hex[65];
+} upload_t;
+
+static upload_t g_upload;
+
+typedef struct {
+    int    fd;
+    int    authed;
+    int    close_after;
+    int    auth_failures;
+    char   buf[DEVD_MAX_FRAME];
+    size_t len;
+
+    int    stream_fd;
+    char   stream_id[24];
+    char   stream_path[512];
+    off_t  stream_off;
+    char   stream_partial[DEVD_MAX_LINE];
+    size_t stream_partial_len;
+    double keepalive_at;
+} client_t;
+
+static client_t g_clients[DEVD_MAX_CLIENTS];
+
+/* ── small helpers ─────────────────────────────────────────────────── */
+
+static void
+on_signal(int sig)
+{
+    (void)sig;
+    g_running = 0;
+}
+
+static void
+log_line(const char *fmt, ...)
+{
+    va_list ap;
+    FILE *f = fopen(DEVD_LOG_PATH, "a");
+    if (!f)
+        return;
+    fprintf(f, "%ld ", (long)time(NULL));
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fputc('\n', f);
+    fclose(f);
+}
+
+static int
+write_all(int fd, const void *buf, size_t len)
+{
+    const char *p = buf;
+    while (len > 0) {
+        ssize_t n = write(fd, p, len);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            return -1;
+        }
+        p += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
+static void
+send_json(client_t *c, cJSON *obj)
+{
+    char *txt;
+    if (!obj)
+        return;
+    txt = cJSON_PrintUnformatted(obj);
+    if (txt) {
+        write_all(c->fd, txt, strlen(txt));
+        write_all(c->fd, "\n", 1);
+        cJSON_free(txt);
+    }
+    cJSON_Delete(obj);
+}
+
+static cJSON *
+response(int id)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "v", 1);
+    cJSON_AddNumberToObject(o, "id", id);
+    cJSON_AddBoolToObject(o, "ok", 1);
+    return o;
+}
+
+static void
+send_error(client_t *c, int id, const char *code, const char *message)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "v", 1);
+    cJSON_AddNumberToObject(o, "id", id);
+    cJSON_AddBoolToObject(o, "ok", 0);
+    cJSON_AddStringToObject(e, "code", code);
+    cJSON_AddStringToObject(e, "message", message ? message : "");
+    cJSON_AddItemToObject(o, "error", e);
+    send_json(c, o);
+}
+
+static const char *
+jstr(cJSON *o, const char *key)
+{
+    cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return (cJSON_IsString(v) && v->valuestring) ? v->valuestring : NULL;
+}
+
+static int
+jint(cJSON *o, const char *key, int fallback)
+{
+    cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsNumber(v) ? (int)v->valuedouble : fallback;
+}
+
+static int
+jbool(cJSON *o, const char *key, int fallback)
+{
+    cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsBool(v) ? cJSON_IsTrue(v) : fallback;
+}
+
+static void
+hex_random(char out[65])
+{
+    unsigned char bytes[32];
+    size_t got = 0;
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd >= 0) {
+        while (got < sizeof(bytes)) {
+            ssize_t n = read(fd, bytes + got, sizeof(bytes) - got);
+            if (n <= 0)
+                break;
+            got += (size_t)n;
+        }
+        close(fd);
+    }
+    if (got != sizeof(bytes)) {
+        for (size_t i = 0; i < sizeof(bytes); i++)
+            bytes[i] = (unsigned char)(rand() ^ (int)time(NULL) ^ (int)i);
+    }
+    static const char hx[] = "0123456789abcdef";
+    for (size_t i = 0; i < sizeof(bytes); i++) {
+        out[i * 2] = hx[bytes[i] >> 4];
+        out[i * 2 + 1] = hx[bytes[i] & 15];
+    }
+    out[64] = '\0';
+}
+
+static int
+token_ok(const char *candidate)
+{
+    if (!candidate || strlen(candidate) != 64)
+        return 0;
+    unsigned char diff = 0;
+    for (int i = 0; i < 64; i++)
+        diff |= (unsigned char)(candidate[i] ^ g_token[i]);
+    return diff == 0;
+}
+
+static int
+read_file(const char *path, char *out, size_t outsz)
+{
+    FILE *f = fopen(path, "r");
+    size_t n;
+    if (!f)
+        return -1;
+    n = fread(out, 1, outsz - 1, f);
+    fclose(f);
+    out[n] = '\0';
+    return 0;
+}
+
+static int
+read_key(const char *path, const char *key, char *out, size_t outsz)
+{
+    FILE *f = fopen(path, "r");
+    char line[512];
+    size_t klen = strlen(key);
+    if (!f)
+        return -1;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, key, klen) == 0 && line[klen] == '=') {
+            char *v = line + klen + 1;
+            char *nl = strchr(v, '\n');
+            if (nl) *nl = '\0';
+            snprintf(out, outsz, "%s", v);
+            fclose(f);
+            return 0;
+        }
+    }
+    fclose(f);
+    return -1;
+}
+
+/* ── base64 ────────────────────────────────────────────────────────── */
+
+static const char b64tab[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+char *
+devd_base64_encode(const unsigned char *data, size_t len)
+{
+    size_t out_len = 4 * ((len + 2) / 3);
+    char *out = malloc(out_len + 1);
+    size_t i, j = 0;
+    if (!out)
+        return NULL;
+    for (i = 0; i + 2 < len; i += 3) {
+        uint32_t v = ((uint32_t)data[i] << 16) | ((uint32_t)data[i + 1] << 8) |
+                     data[i + 2];
+        out[j++] = b64tab[(v >> 18) & 63];
+        out[j++] = b64tab[(v >> 12) & 63];
+        out[j++] = b64tab[(v >> 6) & 63];
+        out[j++] = b64tab[v & 63];
+    }
+    if (i < len) {
+        uint32_t v = (uint32_t)data[i] << 16;
+        out[j++] = b64tab[(v >> 18) & 63];
+        if (i + 1 < len) {
+            v |= (uint32_t)data[i + 1] << 8;
+            out[j++] = b64tab[(v >> 12) & 63];
+            out[j++] = b64tab[(v >> 6) & 63];
+            out[j++] = '=';
+        } else {
+            out[j++] = b64tab[(v >> 12) & 63];
+            out[j++] = '=';
+            out[j++] = '=';
+        }
+    }
+    out[j] = '\0';
+    return out;
+}
+
+static int
+b64val(char c)
+{
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+int
+devd_base64_decode(const char *in, unsigned char **out, size_t *out_len)
+{
+    size_t n = strlen(in), j = 0;
+    unsigned char *buf = malloc((n / 4 + 1) * 3 + 3);
+    int quad[4], qn = 0;
+
+    if (!buf)
+        return -1;
+    for (size_t i = 0; i < n; i++) {
+        char c = in[i];
+        if (c == '\n' || c == '\r' || c == ' ' || c == '\t')
+            continue;
+        if (c == '=') {
+            quad[qn++] = -2;
+        } else {
+            int v = b64val(c);
+            if (v < 0) { free(buf); return -1; }
+            quad[qn++] = v;
+        }
+        if (qn == 4) {
+            if (quad[0] < 0 || quad[1] < 0) { free(buf); return -1; }
+            buf[j++] = (unsigned char)((quad[0] << 2) | (quad[1] >> 4));
+            if (quad[2] >= 0)
+                buf[j++] = (unsigned char)(((quad[1] & 15) << 4) | (quad[2] >> 2));
+            if (quad[3] >= 0)
+                buf[j++] = (unsigned char)(((quad[2] & 3) << 6) | quad[3]);
+            qn = 0;
+        }
+    }
+    if (qn != 0) { free(buf); return -1; }
+    *out = buf;
+    *out_len = j;
+    return 0;
+}
+
+/* ── path safety ───────────────────────────────────────────────────── */
+
+static int
+path_has_dotdot(const char *rel)
+{
+    const char *p = rel;
+    while (*p) {
+        const char *e = strchr(p, '/');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        if (n == 2 && p[0] == '.' && p[1] == '.')
+            return 1;
+        p = e ? e + 1 : p + n;
+    }
+    return 0;
+}
+
+int
+devd_path_join(const char *root, const char *rel, char *out, size_t outsz)
+{
+    char root_real[PATH_MAX];
+    char candidate[PATH_MAX];
+    char resolved[PATH_MAX];
+
+    if (!rel || !*rel || rel[0] == '/' || path_has_dotdot(rel))
+        return -1;
+    if (!realpath(root, root_real))
+        return -1;
+    if (snprintf(candidate, sizeof(candidate), "%s/%s", root_real, rel) >=
+        (int)sizeof(candidate))
+        return -1;
+    if (!realpath(candidate, resolved)) {
+        /* For write targets, resolve the parent and rebuild the leaf. */
+        char parent[PATH_MAX];
+        const char *slash = strrchr(candidate, '/');
+        if (!slash)
+            return -1;
+        snprintf(parent, sizeof(parent), "%.*s",
+                 (int)(slash - candidate), candidate);
+        if (!realpath(parent, resolved))
+            return -1;
+        if (snprintf(resolved + strlen(resolved),
+                     sizeof(resolved) - strlen(resolved), "/%s", slash + 1) >=
+            (int)(sizeof(resolved) - strlen(resolved)))
+            return -1;
+    }
+    size_t rlen = strlen(root_real);
+    if (strncmp(resolved, root_real, rlen) != 0 ||
+        (resolved[rlen] != '/' && resolved[rlen] != '\0'))
+        return -1;
+    if (snprintf(out, outsz, "%s", resolved) >= (int)outsz)
+        return -1;
+    return 0;
+}
+
+/* ── process helpers ───────────────────────────────────────────────── */
+
+static pid_t
+find_process(const char *name)
+{
+    DIR *d = opendir("/proc");
+    struct dirent *e;
+    if (!d)
+        return 0;
+    while ((e = readdir(d)) != NULL) {
+        char path[300], cmd[512];
+        FILE *f;
+        size_t n;
+        if (e->d_name[0] < '0' || e->d_name[0] > '9')
+            continue;
+
+        snprintf(path, sizeof(path), "/proc/%s/cmdline", e->d_name);
+        f = fopen(path, "r");
+        if (f) {
+            n = fread(cmd, 1, sizeof(cmd) - 1, f);
+            fclose(f);
+            cmd[n] = '\0';
+            if (n > 0) {
+                char *base = strrchr(cmd, '/');
+                base = base ? base + 1 : cmd;
+                if (strcmp(base, name) == 0) {
+                    pid_t pid = (pid_t)atoi(e->d_name);
+                    closedir(d);
+                    return pid;
+                }
+                continue;
+            }
+        }
+
+        /* Fallback: comm is truncated to 15 chars for long names. */
+        snprintf(path, sizeof(path), "/proc/%s/comm", e->d_name);
+        f = fopen(path, "r");
+        if (!f)
+            continue;
+        if (fgets(cmd, sizeof(cmd), f)) {
+            cmd[strcspn(cmd, "\n")] = '\0';
+            if (strncmp(cmd, name, 15) == 0) {
+                pid_t pid = (pid_t)atoi(e->d_name);
+                fclose(f);
+                closedir(d);
+                return pid;
+            }
+        }
+        fclose(f);
+    }
+    closedir(d);
+    return 0;
+}
+
+static int
+wait_new_process(const char *name, pid_t old_pid, int timeout_ms)
+{
+    int waited = 0;
+    while (waited < timeout_ms) {
+        pid_t pid = find_process(name);
+        if (pid > 0 && pid != old_pid)
+            return pid;
+        usleep(100 * 1000);
+        waited += 100;
+    }
+    return 0;
+}
+
+
+/* ── tar extraction (strict ustar) ─────────────────────────────────── */
+
+static int
+mkdir_p(const char *path)
+{
+    char tmp[PATH_MAX];
+    size_t len;
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    len = strlen(tmp);
+    if (len == 0)
+        return -1;
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
+                return -1;
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
+        return -1;
+    return 0;
+}
+
+static unsigned long long
+tar_octal(const char *s, size_t n)
+{
+    unsigned long long v = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] >= '0' && s[i] <= '7')
+            v = v * 8 + (unsigned long long)(s[i] - '0');
+        else if (s[i] == ' ' || s[i] == '\0')
+            break;
+        else
+            return ~0ULL;
+    }
+    return v;
+}
+
+int
+devd_tar_extract(const char *tar_path, const char *dst_dir)
+{
+    FILE *f = fopen(tar_path, "rb");
+    char header[512];
+    char name[300];
+    int rc = -1;
+
+    if (!f)
+        return -1;
+    if (mkdir_p(dst_dir) != 0)
+        goto out;
+
+    for (;;) {
+        size_t n = fread(header, 1, sizeof(header), f);
+        if (n == 0)
+            break;
+        if (n != sizeof(header))
+            goto out;
+        int all_zero = 1;
+        for (size_t i = 0; i < sizeof(header); i++)
+            if (header[i] != 0) { all_zero = 0; break; }
+        if (all_zero)
+            break;
+
+        char type = header[156];
+        if (type != '0' && type != '\0' && type != '5')
+            goto out; /* symlink/hardlink/device/fifo/sparse rejected */
+
+        const char *hname = header;
+        const char *prefix = header + 345;
+        if (prefix[0] && prefix[0] != '\0') {
+            snprintf(name, sizeof(name), "%.155s/%.100s", prefix, hname);
+        } else {
+            snprintf(name, sizeof(name), "%.100s", hname);
+        }
+        size_t nlen = strlen(name);
+        while (nlen > 0 && name[nlen - 1] == '/')
+            name[--nlen] = '\0';
+        if (name[0] == '\0')
+            continue;
+        if (name[0] == '/' || path_has_dotdot(name))
+            goto out;
+
+        unsigned long long size = tar_octal(header + 124, 12);
+        if (size == ~0ULL || size > DEVD_MAX_UPLOAD)
+            goto out;
+
+        char out[PATH_MAX];
+        if (devd_path_join(dst_dir, name, out, sizeof(out)) != 0)
+            goto out;
+
+        if (type == '5') {
+            if (mkdir_p(out) != 0)
+                goto out;
+        } else {
+            char parent[PATH_MAX];
+            snprintf(parent, sizeof(parent), "%s", out);
+            char *slash = strrchr(parent, '/');
+            if (slash) {
+                *slash = '\0';
+                if (mkdir_p(parent) != 0)
+                    goto out;
+            }
+            int fd = open(out, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+            if (fd < 0)
+                goto out;
+            unsigned long long left = size;
+            char buf[8192];
+            while (left > 0) {
+                size_t want = left > sizeof(buf) ? sizeof(buf) : (size_t)left;
+                if (fread(buf, 1, want, f) != want) {
+                    close(fd);
+                    goto out;
+                }
+                if (write_all(fd, buf, want) != 0) {
+                    close(fd);
+                    goto out;
+                }
+                left -= want;
+            }
+            close(fd);
+        }
+        unsigned long long pad = (512 - (size % 512)) % 512;
+        if (pad && fseek(f, (long)pad, SEEK_CUR) != 0)
+            goto out;
+    }
+    rc = 0;
+out:
+    fclose(f);
+    return rc;
+}
+
+/* ── uploads ───────────────────────────────────────────────────────── */
+
+static void
+upload_reset(void)
+{
+    if (g_upload.fd >= 0)
+        close(g_upload.fd);
+    memset(&g_upload, 0, sizeof(g_upload));
+    g_upload.fd = -1;
+}
+
+static int
+upload_begin(cJSON *args, cJSON *resp)
+{
+    const char *kind = jstr(args, "kind");
+    const char *name = jstr(args, "name");
+    const char *sha = jstr(args, "sha256");
+    int size = jint(args, "size", -1);
+    char id[32];
+
+    if (g_upload.active)
+        return -2; /* busy */
+    if (!kind || (strcmp(kind, "binary") != 0 && strcmp(kind, "assets_tar") != 0))
+        return -1;
+    if (!name || !sha || strlen(sha) != 64 || size < 0 || (unsigned)size > DEVD_MAX_UPLOAD)
+        return -1;
+    for (const char *p = name; *p; p++)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' || *p == '-'))
+            return -1;
+
+    snprintf(id, sizeof(id), "u-%u-%ld", ++g_stream_seq, (long)getpid());
+    snprintf(g_upload.id, sizeof(g_upload.id), "%s", id);
+    snprintf(g_upload.kind, sizeof(g_upload.kind), "%s", kind);
+    snprintf(g_upload.name, sizeof(g_upload.name), "%s", name);
+    snprintf(g_upload.expected_hex, sizeof(g_upload.expected_hex), "%s", sha);
+    g_upload.expected = size;
+
+    char dir[300];
+    if (snprintf(dir, sizeof(dir), "%s/%s", DEVD_STAGING, id) >= (int)sizeof(dir))
+        return -1;
+    if (mkdir_p(dir) != 0)
+        return -1;
+    if (snprintf(g_upload.path, sizeof(g_upload.path), "%s/%s", dir, name) >=
+        (int)sizeof(g_upload.path))
+        return -1;
+    g_upload.fd = open(g_upload.path,
+                       O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+    if (g_upload.fd < 0)
+        return -1;
+    sha256_init(&g_upload.sha);
+    g_upload.active = 1;
+    g_upload.written = 0;
+
+    cJSON_AddStringToObject(resp, "upload_id", id);
+    cJSON_AddNumberToObject(resp, "max_chunk", DEVD_MAX_CHUNK);
+    return 0;
+}
+
+static int
+upload_chunk(cJSON *args, cJSON *resp)
+{
+    const char *id = jstr(args, "upload_id");
+    const char *data = jstr(args, "data");
+    int offset = jint(args, "offset", -1);
+    unsigned char *raw = NULL;
+    size_t raw_len = 0;
+
+    if (!g_upload.active || !id || strcmp(id, g_upload.id) != 0)
+        return -1;
+    if (offset < 0 || offset != g_upload.written)
+        return -2; /* conflict */
+    if (!data || devd_base64_decode(data, &raw, &raw_len) != 0)
+        return -1;
+    if (raw_len > DEVD_MAX_CHUNK ||
+        g_upload.written + (off_t)raw_len > g_upload.expected) {
+        free(raw);
+        return -1;
+    }
+    if (write_all(g_upload.fd, raw, raw_len) != 0) {
+        free(raw);
+        return -1;
+    }
+    sha256_update(&g_upload.sha, raw, raw_len);
+    g_upload.written += (off_t)raw_len;
+    free(raw);
+    cJSON_AddNumberToObject(resp, "received", (double)raw_len);
+    return 0;
+}
+
+static int
+upload_end(cJSON *args, cJSON *resp)
+{
+    const char *id = jstr(args, "upload_id");
+    unsigned char digest[32];
+    char hex[65];
+
+    if (!g_upload.active || !id || strcmp(id, g_upload.id) != 0)
+        return -1;
+    if (g_upload.written != g_upload.expected)
+        return -1;
+    sha256_final(&g_upload.sha, digest);
+    sha256_hex(digest, sizeof(digest), hex);
+    close(g_upload.fd);
+    g_upload.fd = -1;
+    if (strcmp(hex, g_upload.expected_hex) != 0) {
+        unlink(g_upload.path);
+        char dir[PATH_MAX];
+        snprintf(dir, sizeof(dir), "%s/%s", DEVD_STAGING, g_upload.id);
+        rmdir(dir);
+        upload_reset();
+        return -3; /* verify failed */
+    }
+
+    char rel[512];
+    snprintf(rel, sizeof(rel), "staging/%s/%s", g_upload.id, g_upload.name);
+    if (strcmp(g_upload.kind, "assets_tar") == 0) {
+        char dir[300], dst[320];
+        if (snprintf(dir, sizeof(dir), "%s/%s", DEVD_STAGING, g_upload.id) >= (int)sizeof(dir) ||
+            snprintf(dst, sizeof(dst), "%s/assets", dir) >= (int)sizeof(dst)) {
+            upload_reset();
+            return -4;
+        }
+        if (devd_tar_extract(g_upload.path, dst) != 0) {
+            upload_reset();
+            return -4;
+        }
+        snprintf(rel, sizeof(rel), "staging/%s/assets", g_upload.id);
+        unlink(g_upload.path);
+    }
+    cJSON_AddStringToObject(resp, "path", rel);
+    cJSON_AddStringToObject(resp, "kind",
+                            strcmp(g_upload.kind, "assets_tar") == 0 ? "assets" : "binary");
+    cJSON_AddStringToObject(resp, "sha256", hex);
+    upload_reset();
+    return 0;
+}
+
+/* ── operations ────────────────────────────────────────────────────── */
+
+static void
+op_hello(client_t *c, int id, cJSON *args)
+{
+    const char *token = jstr(args, "token");
+    int proto = jint(args, "protocol", -1);
+
+    if (c->authed) {
+        send_error(c, id, "conflict", "hello already completed");
+        return;
+    }
+    if (proto != 1) {
+        send_error(c, id, "unsupported", "protocol must be 1");
+        return;
+    }
+    if (!token_ok(token)) {
+        c->auth_failures++;
+        log_line("auth-fail peer=%d attempts=%d", c->fd, c->auth_failures);
+        send_error(c, id, "unauthorized", "invalid token");
+        if (c->auth_failures >= 3)
+            c->close_after = 1;
+        return;
+    }
+    c->authed = 1;
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "server", "playos-devd/0.1");
+    cJSON_AddNumberToObject(r, "protocol", 1);
+    cJSON *caps = cJSON_CreateArray();
+    const char *names[] = {"doctor", "status", "push", "hotswap", "rollback",
+                           "screenshot", "download", "logs", "restart", "bench"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
+    cJSON_AddItemToObject(r, "capabilities", caps);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_doctor(client_t *c, int id)
+{
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON *checks = cJSON_CreateArray();
+    char buf[8192], hash[65];
+    int all_ok = 1;
+
+    struct { const char *name; int ok; char detail[256]; } items[8];
+    int n = 0;
+
+    char ver[64] = "unknown", spec[64] = "unknown", shellv[64] = "unknown";
+    read_key("/etc/playos/build-info", "PLAYOS_VERSION", ver, sizeof(ver));
+    read_key("/etc/playos/build-info", "PLAYOS_SPEC_COMMIT", spec, sizeof(spec));
+    read_key("/etc/playos/build-info", "PLAYOS_SHELL_COMMIT", shellv, sizeof(shellv));
+    snprintf(items[n].detail, sizeof(items[n].detail),
+             "PlayOS %s · spec %.12s · shell %.12s", ver, spec, shellv);
+    items[n].name = "build_info"; items[n].ok = access("/etc/playos/build-info", R_OK) == 0; n++;
+
+    FILE *f = fopen("/usr/bin/playos-shell", "rb");
+    if (f) {
+        sha256_ctx sc; unsigned char d[32]; char b[8192]; size_t k;
+        sha256_init(&sc);
+        while ((k = fread(b, 1, sizeof(b), f)) > 0) sha256_update(&sc, (unsigned char*)b, k);
+        sha256_final(&sc, d); sha256_hex(d, 32, hash); fclose(f);
+        snprintf(items[n].detail, sizeof(items[n].detail), "sha256=%.16s…", hash);
+        items[n].name = "shell_hash"; items[n].ok = 1; n++;
+    } else {
+        items[n].name = "shell_hash"; items[n].ok = 0;
+        snprintf(items[n].detail, sizeof(items[n].detail), "missing"); n++;
+    }
+
+    int binds = 0;
+    if (read_file("/proc/self/mounts", buf, sizeof(buf)) == 0) {
+        if (strstr(buf, "/usr/bin/playos-shell")) binds++;
+        if (strstr(buf, "/usr/share/playos-shell/assets")) binds++;
+    }
+    items[n].name = "bind_mounts"; items[n].ok = binds == 2;
+    snprintf(items[n].detail, sizeof(items[n].detail), "%d/2 mounted", binds); n++;
+
+    int icons = 0;
+    DIR *d = opendir("/usr/share/playos-shell/assets/media_bar/icons");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL)
+            if (e->d_name[0] != '.' && strstr(e->d_name, ".png")) icons++;
+        closedir(d);
+    }
+    items[n].name = "assets"; items[n].ok = icons >= 4;
+    snprintf(items[n].detail, sizeof(items[n].detail), "%d media_bar icons", icons); n++;
+
+    items[n].name = "logs"; items[n].ok = access(DEVD_LOG_PATH, R_OK) == 0 ||
+        access("/data/log/shell-stderr.log", R_OK) == 0;
+    snprintf(items[n].detail, sizeof(items[n].detail), "%s",
+             items[n].ok ? "shell/devd logs readable" : "logs unavailable"); n++;
+
+    char ip[64] = "";
+    struct ifaddrs *ifa = NULL;
+    if (getifaddrs(&ifa) == 0) {
+        for (struct ifaddrs *p = ifa; p; p = p->ifa_next) {
+            if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET &&
+                strcmp(p->ifa_name, "lo") != 0) {
+                struct sockaddr_in *sin = (struct sockaddr_in *)p->ifa_addr;
+                inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip));
+                break;
+            }
+        }
+        freeifaddrs(ifa);
+    }
+    items[n].name = "network"; items[n].ok = ip[0] != '\0';
+    snprintf(items[n].detail, sizeof(items[n].detail), "%s", ip[0] ? ip : "no IPv4"); n++;
+
+    struct statvfs sv;
+    unsigned long free_mb = 0;
+    if (statvfs("/data", &sv) == 0)
+        free_mb = (unsigned long)((sv.f_bavail * sv.f_frsize) / (1024 * 1024));
+    items[n].name = "data_space"; items[n].ok = free_mb > 16;
+    snprintf(items[n].detail, sizeof(items[n].detail), "%lu MiB free", free_mb); n++;
+
+    for (int i = 0; i < n; i++) {
+        cJSON *chk = cJSON_CreateObject();
+        cJSON_AddStringToObject(chk, "name", items[i].name);
+        cJSON_AddBoolToObject(chk, "ok", items[i].ok);
+        cJSON_AddStringToObject(chk, "detail", items[i].detail);
+        cJSON_AddItemToArray(checks, chk);
+        if (!items[i].ok) all_ok = 0;
+    }
+    cJSON_AddBoolToObject(r, "ok", all_ok);
+    cJSON_AddItemToObject(r, "checks", checks);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_status(client_t *c, int id)
+{
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    char buf[8192], hash[65];
+
+    cJSON *dev = cJSON_CreateObject();
+    if (read_file("/sys/class/dmi/id/product_name", buf, sizeof(buf)) == 0) {
+        buf[strcspn(buf, "\n")] = '\0';
+        cJSON_AddStringToObject(dev, "model", buf);
+    } else {
+        cJSON_AddStringToObject(dev, "model", "unknown");
+    }
+    if (read_file("/proc/sys/kernel/osrelease", buf, sizeof(buf)) == 0) {
+        buf[strcspn(buf, "\n")] = '\0';
+        cJSON_AddStringToObject(dev, "kernel", buf);
+    }
+    char ver[64] = "unknown";
+    read_key("/etc/playos/build-info", "PLAYOS_VERSION", ver, sizeof(ver));
+    cJSON_AddStringToObject(dev, "os_version", ver);
+    cJSON_AddItemToObject(r, "device", dev);
+
+    if (read_file("/proc/sys/kernel/random/boot_id", buf, sizeof(buf)) == 0) {
+        buf[strcspn(buf, "\n")] = '\0';
+        cJSON_AddStringToObject(r, "boot_id", buf);
+    }
+    if (read_file("/proc/uptime", buf, sizeof(buf)) == 0)
+        cJSON_AddNumberToObject(r, "uptime_s", atof(buf));
+    else
+        cJSON_AddNumberToObject(r, "uptime_s", 0);
+
+    FILE *f = fopen("/usr/bin/playos-shell", "rb");
+    if (f) {
+        sha256_ctx sc; unsigned char d[32]; char b[8192]; size_t k;
+        sha256_init(&sc);
+        while ((k = fread(b, 1, sizeof(b), f)) > 0) sha256_update(&sc, (unsigned char*)b, k);
+        sha256_final(&sc, d); sha256_hex(d, 32, hash); fclose(f);
+        cJSON_AddStringToObject(r, "shell_sha256", hash);
+    }
+    cJSON *bi = cJSON_CreateObject();
+    char spec[64] = "unknown", shellv[64] = "unknown";
+    read_key("/etc/playos/build-info", "PLAYOS_SPEC_COMMIT", spec, sizeof(spec));
+    read_key("/etc/playos/build-info", "PLAYOS_SHELL_COMMIT", shellv, sizeof(shellv));
+    if (access("/etc/playos/build-info", R_OK) == 0) {
+        cJSON_AddStringToObject(bi, "spec", spec);
+        cJSON_AddStringToObject(bi, "shell", shellv);
+        cJSON_AddItemToObject(r, "build_info", bi);
+    } else {
+        cJSON_Delete(bi);
+        cJSON_AddNullToObject(r, "build_info");
+    }
+
+    cJSON *svc = cJSON_CreateArray();
+    const char *names[] = {"playos-shell", "playos-compositor", "playos-overlay"};
+    for (int i = 0; i < 3; i++) {
+        cJSON *s = cJSON_CreateObject();
+        cJSON_AddStringToObject(s, "name", names[i] + 7);
+        cJSON_AddNumberToObject(s, "pid", (double)find_process(names[i]));
+        cJSON_AddItemToArray(svc, s);
+    }
+    cJSON_AddItemToObject(r, "services", svc);
+
+    cJSON *mnts = cJSON_CreateArray();
+    if (read_file("/proc/self/mounts", buf, sizeof(buf)) == 0) {
+        const char *paths[] = {"/usr/bin/playos-shell", "/usr/share/playos-shell/assets"};
+        for (int i = 0; i < 2; i++) {
+            if (strstr(buf, paths[i])) {
+                cJSON *m = cJSON_CreateObject();
+                cJSON_AddStringToObject(m, "path", paths[i]);
+                cJSON_AddBoolToObject(m, "bind", 1);
+                cJSON_AddItemToArray(mnts, m);
+            }
+        }
+    }
+    cJSON_AddItemToObject(r, "mounts", mnts);
+
+    cJSON *net = cJSON_CreateArray();
+    struct ifaddrs *ifa = NULL;
+    if (getifaddrs(&ifa) == 0) {
+        for (struct ifaddrs *p = ifa; p; p = p->ifa_next) {
+            if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET ||
+                strcmp(p->ifa_name, "lo") == 0)
+                continue;
+            struct sockaddr_in *sin = (struct sockaddr_in *)p->ifa_addr;
+            char ip[64];
+            inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip));
+            cJSON *n = cJSON_CreateObject();
+            cJSON_AddStringToObject(n, "ifname", p->ifa_name);
+            cJSON_AddStringToObject(n, "ipv4", ip);
+            cJSON_AddItemToArray(net, n);
+        }
+        freeifaddrs(ifa);
+    }
+    cJSON_AddItemToObject(r, "network", net);
+
+    struct statvfs sv;
+    unsigned long free_mb = 0;
+    if (statvfs("/data", &sv) == 0)
+        free_mb = (unsigned long)((sv.f_bavail * sv.f_frsize) / (1024 * 1024));
+    cJSON_AddNumberToObject(r, "data_free_mb", free_mb);
+
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_push(client_t *c, int id, const char *sub, cJSON *args)
+{
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    int rc;
+
+    if (strcmp(sub, "push_begin") == 0)
+        rc = upload_begin(args, r);
+    else if (strcmp(sub, "push_chunk") == 0)
+        rc = upload_chunk(args, r);
+    else if (strcmp(sub, "push_end") == 0)
+        rc = upload_end(args, r);
+    else
+        rc = -5;
+
+    if (rc == 0) {
+        cJSON_AddItemToObject(o, "result", r);
+        send_json(c, o);
+    } else {
+        cJSON_Delete(r);
+        cJSON_Delete(o);
+        if (rc == -2) send_error(c, id, "busy", "upload/operation busy");
+        else if (rc == -3) send_error(c, id, "verify_failed", "sha256/size mismatch");
+        else if (rc == -4) send_error(c, id, "denied", "unsafe assets archive");
+        else if (rc == -5) send_error(c, id, "unsupported", "unknown push op");
+        else send_error(c, id, "bad_request", "invalid upload arguments");
+    }
+}
+
+static int
+copy_file(const char *src, const char *dst)
+{
+    int in = open(src, O_RDONLY);
+    int out;
+    char buf[8192];
+    ssize_t n;
+    if (in < 0)
+        return -1;
+    out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+    if (out < 0) { close(in); return -1; }
+    while ((n = read(in, buf, sizeof(buf))) > 0) {
+        if (write_all(out, buf, (size_t)n) != 0) {
+            close(in); close(out); return -1;
+        }
+    }
+    close(in);
+    if (fsync(out) != 0) { close(out); return -1; }
+    close(out);
+    return n < 0 ? -1 : 0;
+}
+
+static int
+file_sha256(const char *path, char out[65])
+{
+    FILE *f = fopen(path, "rb");
+    sha256_ctx sc;
+    unsigned char d[32];
+    char b[8192];
+    size_t k;
+    if (!f)
+        return -1;
+    sha256_init(&sc);
+    while ((k = fread(b, 1, sizeof(b), f)) > 0)
+        sha256_update(&sc, (unsigned char *)b, k);
+    sha256_final(&sc, d);
+    sha256_hex(d, 32, out);
+    fclose(f);
+    return 0;
+}
+
+static void
+op_hotswap(client_t *c, int id, cJSON *args)
+{
+    const char *binary = jstr(args, "binary");
+    const char *assets = jstr(args, "assets");
+    int restart = jbool(args, "restart", 1);
+    char bpath[PATH_MAX], apath[PATH_MAX], hash[65];
+    char srcbin[PATH_MAX], tmpbin[PATH_MAX];
+    int mounted_bin = 0, mounted_assets = 0;
+
+    if (!binary || devd_path_join("/data/devd", binary, srcbin, sizeof(srcbin)) != 0 ||
+        file_sha256(srcbin, hash) != 0) {
+        send_error(c, id, "not_found", "binary upload not found");
+        return;
+    }
+    if (mkdir_p(DEVD_HOTSWAP) != 0 ||
+        snprintf(bpath, sizeof(bpath), "%s/playos-shell", DEVD_HOTSWAP) >= (int)sizeof(bpath) ||
+        snprintf(tmpbin, sizeof(tmpbin), "%s/playos-shell.tmp", DEVD_HOTSWAP) >= (int)sizeof(tmpbin)) {
+        send_error(c, id, "internal", "hotswap staging failed");
+        return;
+    }
+    if (copy_file(srcbin, tmpbin) != 0 || rename(tmpbin, bpath) != 0) {
+        unlink(tmpbin);
+        send_error(c, id, "internal", "cannot stage binary");
+        return;
+    }
+
+    if (assets) {
+        if (devd_path_join("/data/devd", assets, apath, sizeof(apath)) != 0) {
+            send_error(c, id, "not_found", "assets upload not found");
+            return;
+        }
+    }
+
+    umount2("/usr/bin/playos-shell", MNT_DETACH);
+    if (assets)
+        umount2("/usr/share/playos-shell/assets", MNT_DETACH);
+
+    if (mount(bpath, "/usr/bin/playos-shell", NULL, MS_BIND, NULL) != 0) {
+        send_error(c, id, "internal", "bind mount binary failed");
+        return;
+    }
+    mounted_bin = 1;
+    if (assets) {
+        if (mount(apath, "/usr/share/playos-shell/assets", NULL, MS_BIND, NULL) != 0) {
+            umount2("/usr/bin/playos-shell", MNT_DETACH);
+            send_error(c, id, "internal", "bind mount assets failed");
+            return;
+        }
+        mounted_assets = 1;
+    }
+
+    pid_t old_pid = find_process("playos-shell");
+    pid_t new_pid = old_pid;
+    if (restart && old_pid > 0) {
+        kill(old_pid, SIGTERM);
+        new_pid = wait_new_process("playos-shell", old_pid, 5000);
+    }
+
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddNumberToObject(r, "old_pid", (double)old_pid);
+    cJSON_AddNumberToObject(r, "new_pid", (double)new_pid);
+    cJSON_AddBoolToObject(r, "restarted", restart && new_pid > 0 && new_pid != old_pid);
+    cJSON_AddStringToObject(r, "binary_sha256", hash);
+    if (mounted_bin && mounted_assets)
+        cJSON_AddBoolToObject(r, "assets_mounted", 1);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+    log_line("hotswap binary=%s old=%d new=%d", hash, (int)old_pid, (int)new_pid);
+}
+
+static void
+op_rollback(client_t *c, int id, cJSON *args)
+{
+    int restart = jbool(args, "restart", 1);
+    umount2("/usr/bin/playos-shell", MNT_DETACH);
+    umount2("/usr/share/playos-shell/assets", MNT_DETACH);
+    pid_t pid = find_process("playos-shell");
+    pid_t new_pid = pid;
+    if (restart && pid > 0) {
+        kill(pid, SIGTERM);
+        new_pid = wait_new_process("playos-shell", pid, 5000);
+    }
+    char hash[65] = "";
+    file_sha256("/usr/bin/playos-shell", hash);
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddNumberToObject(r, "pid", (double)new_pid);
+    cJSON_AddStringToObject(r, "shell_sha256", hash);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_restart(client_t *c, int id, cJSON *args)
+{
+    const char *service = jstr(args, "service");
+    const char *comm;
+    if (!service || (strcmp(service, "shell") != 0 && strcmp(service, "overlay") != 0)) {
+        send_error(c, id, "bad_request", "service must be shell or overlay");
+        return;
+    }
+    comm = strcmp(service, "shell") == 0 ? "playos-shell" : "playos-overlay";
+    pid_t old = find_process(comm);
+    if (old <= 0) {
+        send_error(c, id, "not_found", "service not running");
+        return;
+    }
+    kill(old, SIGTERM);
+    pid_t new_pid = wait_new_process(comm, old, 5000);
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "service", service);
+    cJSON_AddNumberToObject(r, "old_pid", (double)old);
+    cJSON_AddNumberToObject(r, "new_pid", (double)new_pid);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+/* ── screenshot / download ─────────────────────────────────────────── */
+
+static int
+newest_png(char *out, size_t outsz, time_t *mtime)
+{
+    DIR *d = opendir("/data/screenshots");
+    struct dirent *e;
+    struct stat st;
+    time_t best = 0;
+    char best_name[256] = "";
+    if (!d)
+        return -1;
+    while ((e = readdir(d)) != NULL) {
+        char p[512];
+        if (strncmp(e->d_name, "playos-", 7) != 0 ||
+            strstr(e->d_name, ".png") == NULL)
+            continue;
+        snprintf(p, sizeof(p), "/data/screenshots/%s", e->d_name);
+        if (stat(p, &st) == 0 && st.st_mtime >= best) {
+            best = st.st_mtime;
+            snprintf(best_name, sizeof(best_name), "%s", e->d_name);
+        }
+    }
+    closedir(d);
+    if (!best_name[0])
+        return -1;
+    snprintf(out, outsz, "%s", best_name);
+    if (mtime) *mtime = best;
+    return 0;
+}
+
+static void
+op_screenshot(client_t *c, int id, cJSON *args)
+{
+    int timeout = jint(args, "timeout_ms", 3000);
+    char before[256] = "", after[256];
+    time_t before_mtime = 0;
+    pid_t pid = find_process("playos-shell");
+    if (pid <= 0) {
+        send_error(c, id, "not_found", "shell not running");
+        return;
+    }
+    newest_png(before, sizeof(before), &before_mtime);
+    kill(pid, SIGUSR1);
+    int waited = 0;
+    while (waited < timeout) {
+        time_t mt = 0;
+        if (newest_png(after, sizeof(after), &mt) == 0 &&
+            (before[0] == '\0' || strcmp(after, before) != 0 ||
+             mt > before_mtime)) {
+            char full[512], hash[65];
+            snprintf(full, sizeof(full), "/data/screenshots/%s", after);
+            file_sha256(full, hash);
+            struct stat st;
+            int w = 0, h = 0;
+            FILE *f = fopen(full, "rb");
+            unsigned char ihdr[24];
+            if (f) {
+                if (fread(ihdr, 1, sizeof(ihdr), f) == sizeof(ihdr)) {
+                    w = (ihdr[16] << 24) | (ihdr[17] << 16) | (ihdr[18] << 8) | ihdr[19];
+                    h = (ihdr[20] << 24) | (ihdr[21] << 16) | (ihdr[22] << 8) | ihdr[23];
+                }
+                fclose(f);
+            }
+            if (stat(full, &st) == 0) {
+                cJSON *o = response(id);
+                cJSON *r = cJSON_CreateObject();
+                {
+                    char rel[300];
+                    snprintf(rel, sizeof(rel), "screenshots/%s", after);
+                    cJSON_AddStringToObject(r, "path", rel);
+                }
+                cJSON_AddNumberToObject(r, "size", (double)st.st_size);
+                cJSON_AddNumberToObject(r, "width", w);
+                cJSON_AddNumberToObject(r, "height", h);
+                cJSON_AddStringToObject(r, "sha256", hash);
+                cJSON_AddItemToObject(o, "result", r);
+                send_json(c, o);
+                return;
+            }
+        }
+        usleep(100 * 1000);
+        waited += 100;
+    }
+    send_error(c, id, "internal", "screenshot timeout");
+}
+
+static void
+op_download(client_t *c, int id, cJSON *args)
+{
+    const char *path = jstr(args, "path");
+    int offset = jint(args, "offset", 0);
+    int length = jint(args, "length", 65536);
+    const char *roots[] = {"/data/screenshots", "/data/log", "/data/devd"};
+    char full[PATH_MAX];
+    int ok = 0;
+
+    if (!path || offset < 0 || length < 0 || length > 65536) {
+        send_error(c, id, "bad_request", "invalid download request");
+        return;
+    }
+    for (size_t i = 0; i < sizeof(roots)/sizeof(roots[0]); i++) {
+        char rel[PATH_MAX];
+        if (strncmp(path, "screenshots/", 12) == 0 && i == 0)
+            snprintf(rel, sizeof(rel), "%s", path + 12);
+        else if (strncmp(path, "log/", 4) == 0 && i == 1)
+            snprintf(rel, sizeof(rel), "%s", path + 4);
+        else if (strncmp(path, "devd/", 5) == 0 && i == 2)
+            snprintf(rel, sizeof(rel), "%s", path + 5);
+        else
+            continue;
+        if (devd_path_join(roots[i], rel, full, sizeof(full)) == 0) { ok = 1; break; }
+    }
+    if (!ok) {
+        send_error(c, id, "denied", "path outside allowlist");
+        return;
+    }
+    int fd = open(full, O_RDONLY);
+    if (fd < 0) {
+        send_error(c, id, "not_found", "file not found");
+        return;
+    }
+    struct stat st;
+    fstat(fd, &st);
+    if (offset >= st.st_size) {
+        close(fd);
+        send_error(c, id, "bad_request", "offset past end");
+        return;
+    }
+    if (offset + length > st.st_size)
+        length = (int)(st.st_size - offset);
+    unsigned char buf[65536];
+    ssize_t n = pread(fd, buf, (size_t)length, offset);
+    close(fd);
+    if (n < 0) {
+        send_error(c, id, "internal", "read failed");
+        return;
+    }
+    char *b64 = devd_base64_encode(buf, (size_t)n);
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "data", b64 ? b64 : "");
+    cJSON_AddBoolToObject(r, "eof", offset + n >= st.st_size);
+    cJSON_AddItemToObject(o, "result", r);
+    free(b64);
+    send_json(c, o);
+}
+
+/* ── logs ──────────────────────────────────────────────────────────── */
+
+static const char *
+log_path_for(const char *source)
+{
+    if (!source) return NULL;
+    if (strcmp(source, "shell") == 0) return "/data/log/shell-stderr.log";
+    if (strcmp(source, "compositor") == 0) return "/data/log/compositor-stderr.log";
+    if (strcmp(source, "init") == 0) return "/data/log/init.log";
+    if (strcmp(source, "devd") == 0) return DEVD_LOG_PATH;
+    if (strcmp(source, "boot") == 0) return "/data/log/boot-marks.log";
+    return NULL;
+}
+
+static void
+op_logs(client_t *c, int id, cJSON *args)
+{
+    const char *source = jstr(args, "source");
+    const char *mode = jstr(args, "mode");
+    int lines = jint(args, "lines", 50);
+    const char *path = log_path_for(source);
+
+    if (!path) {
+        send_error(c, id, "bad_request", "unknown log source");
+        return;
+    }
+    if (lines < 0) lines = 0;
+    if (lines > 1000) lines = 1000;
+
+    if (mode && strcmp(mode, "follow") == 0) {
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) {
+            send_error(c, id, "not_found", "log not found");
+            return;
+        }
+        off_t off = lseek(fd, 0, SEEK_END);
+        snprintf(c->stream_id, sizeof(c->stream_id), "l-%u", ++g_stream_seq);
+        snprintf(c->stream_path, sizeof(c->stream_path), "%s", path);
+        c->stream_fd = fd;
+        c->stream_off = off;
+        c->stream_partial_len = 0;
+        c->keepalive_at = (double)time(NULL) + 15.0;
+        cJSON *o = response(id);
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "stream_id", c->stream_id);
+        cJSON_AddItemToObject(o, "result", r);
+        send_json(c, o);
+        return;
+    }
+
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        send_error(c, id, "not_found", "log not found");
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    long start = size > 262144 ? size - 262144 : 0;
+    fseek(f, start, SEEK_SET);
+    char *data = malloc((size_t)(size - start) + 1);
+    size_t got = data ? fread(data, 1, (size_t)(size - start), f) : 0;
+    fclose(f);
+    if (data) data[got] = '\0';
+
+    char *lines_arr[1024];
+    int count = 0;
+    char *p = data;
+    while (p && *p && count < 1024) {
+        char *nl = strchr(p, '\n');
+        if (nl) *nl = '\0';
+        if (*p) lines_arr[count++] = p;
+        if (!nl) break;
+        p = nl + 1;
+    }
+    int first = count > lines ? count - lines : 0;
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = first; i < count; i++)
+        cJSON_AddItemToArray(arr, cJSON_CreateString(lines_arr[i]));
+    cJSON_AddItemToObject(r, "lines", arr);
+    cJSON_AddNullToObject(r, "stream_id");
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+    free(data);
+}
+
+static void
+stream_stop(client_t *c)
+{
+    if (c->stream_fd >= 0)
+        close(c->stream_fd);
+    c->stream_fd = -1;
+    c->stream_id[0] = '\0';
+    c->stream_partial_len = 0;
+}
+
+static void
+op_logs_stop(client_t *c, int id, cJSON *args)
+{
+    const char *sid = jstr(args, "stream_id");
+    if (sid && c->stream_id[0] && strcmp(sid, c->stream_id) != 0) {
+        send_error(c, id, "not_found", "unknown stream");
+        return;
+    }
+    stream_stop(c);
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "stopped", 1);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+stream_pump(client_t *c)
+{
+    char buf[4096];
+    if (c->stream_fd < 0)
+        return;
+    for (;;) {
+        ssize_t n = read(c->stream_fd, buf, sizeof(buf));
+        if (n <= 0)
+            break;
+        for (ssize_t i = 0; i < n; i++) {
+            char ch = buf[i];
+            if (ch == '\n') {
+                cJSON *ev = cJSON_CreateObject();
+                cJSON *d = cJSON_CreateObject();
+                cJSON_AddNumberToObject(ev, "v", 1);
+                cJSON_AddStringToObject(ev, "event", "log");
+                cJSON_AddStringToObject(d, "stream_id", c->stream_id);
+                cJSON_AddStringToObject(d, "line", c->stream_partial);
+                cJSON_AddItemToObject(ev, "data", d);
+                send_json(c, ev);
+                c->stream_partial_len = 0;
+            } else if (c->stream_partial_len + 1 < sizeof(c->stream_partial)) {
+                c->stream_partial[c->stream_partial_len++] = ch;
+                c->stream_partial[c->stream_partial_len] = '\0';
+            }
+        }
+    }
+    double now = (double)time(NULL);
+    if (now >= c->keepalive_at) {
+        cJSON *ev = cJSON_CreateObject();
+        cJSON *d = cJSON_CreateObject();
+        cJSON_AddNumberToObject(ev, "v", 1);
+        cJSON_AddStringToObject(ev, "event", "keepalive");
+        cJSON_AddStringToObject(d, "stream_id", c->stream_id);
+        cJSON_AddItemToObject(ev, "data", d);
+        send_json(c, ev);
+        c->keepalive_at = now + 15.0;
+    }
+}
+
+static void
+op_bench(client_t *c, int id, cJSON *args)
+{
+    int duration = jint(args, "duration_ms", 1000);
+    if (duration < 100 || duration > 60000)
+        duration = 1000;
+    char buf[65536];
+    double fps = 0.0, frame_ms = 0.0;
+    int found = 0;
+    long last_size = -1;
+    size_t last_n = 0;
+
+    /* FPS lines are emitted every 5 s; poll for one rather than returning
+     * zeros when the shell has only just restarted. */
+    for (int elapsed = 0; elapsed < duration && !found; elapsed += 200) {
+        FILE *f = fopen("/data/log/shell-stderr.log", "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            long size = ftell(f);
+            long start = size > (long)sizeof(buf) - 1
+                             ? size - ((long)sizeof(buf) - 1) : 0;
+            fseek(f, start, SEEK_SET);
+            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            last_size = size;
+            last_n = n;
+            buf[n] = '\0';
+            char *p = buf;
+            while ((p = strstr(p, "fps (")) != NULL) {
+                char *q = p;
+                char *fm;
+                while (q > buf && q[-1] == ' ') q--;
+                while (q > buf && q[-1] != ' ' && q[-1] != ']') q--;
+                fm = strstr(p, "frames,");
+                if (fm) {
+                    double val = strtod(q, NULL);
+                    double ms = strtod(fm + 7, NULL);
+                    if (val > 0.0 && ms > 0.0) {
+                        fps = val;
+                        frame_ms = ms;
+                        found = 1;
+                    }
+                }
+                p += 5;
+            }
+        }
+        if (!found)
+            usleep(200 * 1000);
+    }
+    log_line("bench found=%d fps=%.1f frame=%.1f size=%ld n=%zu",
+             found, fps, frame_ms, last_size, last_n);
+    if (!found) {
+        send_error(c, id, "internal", "no FPS line in the bench window");
+        return;
+    }
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddNumberToObject(r, "duration_ms", duration);
+    cJSON_AddNumberToObject(r, "fps_avg", fps);
+    cJSON_AddNumberToObject(r, "fps_min", fps);
+    cJSON_AddNumberToObject(r, "frame_ms_avg", frame_ms);
+    cJSON_AddNumberToObject(r, "frame_ms_p95", frame_ms);
+    cJSON_AddNumberToObject(r, "cpu_percent", 0);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+/* ── request dispatch ──────────────────────────────────────────────── */
+
+static void
+process_line(client_t *c, char *line)
+{
+    cJSON *root = cJSON_ParseWithLength(line, strlen(line));
+    cJSON *args;
+    int id = 0;
+    const char *op;
+
+    if (!cJSON_IsObject(root)) {
+        send_error(c, 0, "bad_request", "frame must be an object");
+        cJSON_Delete(root);
+        return;
+    }
+    id = jint(root, "id", 0);
+    if (jint(root, "v", 0) != 1) {
+        send_error(c, id, "unsupported", "envelope version must be 1");
+        cJSON_Delete(root);
+        return;
+    }
+    op = jstr(root, "op");
+    args = cJSON_GetObjectItemCaseSensitive(root, "args");
+    if (!cJSON_IsObject(args))
+        args = NULL;
+
+    if (!op) {
+        send_error(c, id, "bad_request", "missing op");
+    } else if (strcmp(op, "hello") == 0) {
+        op_hello(c, id, args);
+    } else if (!c->authed) {
+        send_error(c, id, "unauthorized", "hello required");
+    } else if (strcmp(op, "doctor") == 0) {
+        op_doctor(c, id);
+    } else if (strcmp(op, "status") == 0) {
+        op_status(c, id);
+    } else if (strncmp(op, "push_", 5) == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_push(c, id, op, args);
+    } else if (strcmp(op, "hotswap") == 0) {
+        op_hotswap(c, id, args);
+    } else if (strcmp(op, "rollback") == 0) {
+        op_rollback(c, id, args);
+    } else if (strcmp(op, "restart") == 0) {
+        op_restart(c, id, args);
+    } else if (strcmp(op, "screenshot") == 0) {
+        op_screenshot(c, id, args);
+    } else if (strcmp(op, "download") == 0) {
+        op_download(c, id, args);
+    } else if (strcmp(op, "logs") == 0) {
+        op_logs(c, id, args);
+    } else if (strcmp(op, "logs_stop") == 0) {
+        op_logs_stop(c, id, args);
+    } else if (strcmp(op, "bench") == 0) {
+        op_bench(c, id, args);
+    } else {
+        send_error(c, id, "unsupported", "unknown op");
+    }
+    cJSON_Delete(root);
+}
+
+/* ── client I/O ────────────────────────────────────────────────────── */
+
+static void
+client_close(client_t *c)
+{
+    stream_stop(c);
+    if (c->fd >= 0)
+        close(c->fd);
+    c->fd = -1;
+    c->authed = 0;
+    c->close_after = 0;
+    c->len = 0;
+    c->auth_failures = 0;
+}
+
+static void
+client_read(client_t *c)
+{
+    ssize_t n = recv(c->fd, c->buf + c->len, sizeof(c->buf) - c->len, 0);
+    if (n <= 0) {
+        client_close(c);
+        return;
+    }
+    c->len += (size_t)n;
+    for (;;) {
+        char *nl = memchr(c->buf, '\n', c->len);
+        if (!nl)
+            break;
+        *nl = '\0';
+        process_line(c, c->buf);
+        if (c->close_after) {
+            client_close(c);
+            return;
+        }
+        size_t used = (size_t)(nl - c->buf) + 1;
+        memmove(c->buf, c->buf + used, c->len - used);
+        c->len -= used;
+    }
+    if (c->len == sizeof(c->buf))
+        client_close(c);
+}
+
+static int
+setup_unix(void)
+{
+    struct sockaddr_un addr;
+    int fd;
+    mkdir("/run/playos", 0755);
+    unlink(DEVD_UNIX);
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0)
+        return -1;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", DEVD_UNIX);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+        chmod(DEVD_UNIX, 0600) != 0 || listen(fd, 4) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static int
+setup_tcp(const char *addr_arg)
+{
+    struct sockaddr_in addr;
+    int fd;
+    const char *host = "127.0.0.1";
+    int port = 7788;
+    char hostbuf[64];
+
+    if (addr_arg && *addr_arg) {
+        const char *colon = strrchr(addr_arg, ':');
+        if (colon) {
+            snprintf(hostbuf, sizeof(hostbuf), "%.*s",
+                     (int)(colon - addr_arg), addr_arg);
+            host = hostbuf;
+            port = atoi(colon + 1);
+        }
+    }
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
+        return -1;
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    if (inet_pton(AF_INET, host, &addr.sin_addr) != 1 ||
+        bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+        listen(fd, 4) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static void
+write_token(void)
+{
+    hex_random(g_token);
+    int fd = open(DEVD_TOKEN_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd >= 0) {
+        write_all(fd, g_token, 64);
+        write_all(fd, "\n", 1);
+        close(fd);
+    }
+}
+
+static void
+write_ready(void)
+{
+    char buf[256];
+    FILE *f = fopen(DEVD_READY_PATH, "w");
+    if (!f)
+        return;
+    snprintf(buf, sizeof(buf), "{\"pid\":%ld,\"protocol\":1}\n", (long)getpid());
+    fputs(buf, f);
+    fclose(f);
+}
+
+#ifndef DEVD_NO_MAIN
+int
+main(int argc, char **argv)
+{
+    const char *listen_arg = "127.0.0.1:7788";
+    int no_tcp = 0;
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--no-tcp") == 0)
+            no_tcp = 1;
+        else if (strcmp(argv[i], "--listen") == 0 && i + 1 < argc)
+            listen_arg = argv[++i];
+    }
+
+    signal(SIGTERM, on_signal);
+    signal(SIGINT, on_signal);
+    signal(SIGPIPE, SIG_IGN);
+    srand((unsigned)time(NULL));
+
+    mkdir_p("/data/devd/staging");
+    mkdir_p("/data/shell-hotswap");
+    write_token();
+    log_line("playos-devd starting pid=%ld", (long)getpid());
+
+    g_unix_fd = setup_unix();
+    if (g_unix_fd < 0) {
+        log_line("fatal: unix socket setup failed: %s", strerror(errno));
+        return 1;
+    }
+    if (!no_tcp) {
+        g_tcp_fd = setup_tcp(listen_arg);
+        if (g_tcp_fd < 0)
+            log_line("warn: tcp listener %s unavailable: %s", listen_arg, strerror(errno));
+    }
+    write_ready();
+
+    while (g_running) {
+        struct pollfd pfds[2 + DEVD_MAX_CLIENTS];
+        int map[2 + DEVD_MAX_CLIENTS];
+        int n = 0;
+        for (int i = 0; i < 2 + DEVD_MAX_CLIENTS; i++) map[i] = -1;
+
+        pfds[n].fd = g_unix_fd; pfds[n].events = POLLIN; map[n++] = -1;
+        if (g_tcp_fd >= 0) {
+            pfds[n].fd = g_tcp_fd; pfds[n].events = POLLIN; map[n++] = -1;
+        }
+        for (int i = 0; i < DEVD_MAX_CLIENTS; i++) {
+            if (g_clients[i].fd >= 0) {
+                pfds[n].fd = g_clients[i].fd; pfds[n].events = POLLIN;
+                map[n++] = i;
+            }
+        }
+
+        int rc = poll(pfds, (nfds_t)n, 100);
+        if (rc < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        for (int i = 0; i < n; i++) {
+            if (!(pfds[i].revents & POLLIN))
+                continue;
+            if (map[i] < 0) {
+                int cfd = accept(pfds[i].fd, NULL, NULL);
+                if (cfd < 0)
+                    continue;
+                int slot = -1;
+                for (int j = 0; j < DEVD_MAX_CLIENTS; j++)
+                    if (g_clients[j].fd < 0) { slot = j; break; }
+                if (slot < 0) {
+                    close(cfd);
+                    continue;
+                }
+                memset(&g_clients[slot], 0, sizeof(g_clients[slot]));
+                g_clients[slot].fd = cfd;
+                g_clients[slot].stream_fd = -1;
+            } else {
+                client_read(&g_clients[map[i]]);
+            }
+        }
+        for (int i = 0; i < DEVD_MAX_CLIENTS; i++)
+            if (g_clients[i].fd >= 0)
+                stream_pump(&g_clients[i]);
+    }
+
+    for (int i = 0; i < DEVD_MAX_CLIENTS; i++)
+        if (g_clients[i].fd >= 0)
+            client_close(&g_clients[i]);
+    if (g_unix_fd >= 0) close(g_unix_fd);
+    if (g_tcp_fd >= 0) close(g_tcp_fd);
+    upload_reset();
+    unlink(DEVD_READY_PATH);
+    log_line("playos-devd exiting");
+    return 0;
+}
+#endif /* DEVD_NO_MAIN */

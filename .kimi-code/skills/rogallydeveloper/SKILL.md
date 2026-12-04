@@ -17,23 +17,84 @@ cd /home/nikmes/playos/playos-refdistro
 A shell-only change **does not need a new USB image**. Rebuild the target shell, stream it
 to `/data`, bind-mount it over the read-only rootfs, and let `playos-init` restart the shell.
 
+## What is already on a dev image
+
+| Path / service | Purpose |
+|---|---|
+| `/usr/sbin/playos-devd` | dev companion; supervised by init, not in production |
+| `/etc/playos/devd.enable` | marker that lets init auto-spawn devd |
+| `/etc/playos/build-info` | OS version + pinned spec/shell/init SHAs |
+| `/run/playos/devd.token` | per-boot token (0600 root) |
+| `/run/playos/devd.ready` | written after the Unix listener is bound |
+| `/data/log/devd.log` | audit/startup log of the companion |
+| `/data/screenshots/` | SIGUSR1 screenshots from the shell |
+
+The host tooling lives in **`playos-tools/tools/playos-dev/`**:
+
+- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench)
+- `playos_dev_mcp.py` — stdio MCP server (nine tools)
+
+Health check without the CLI:
+
+```sh
+ssh root@$target '
+  pidof playos-devd
+  cat /run/playos/devd.ready 2>/dev/null
+  tail -5 /data/log/devd.log
+'
+```
+
+If `devd.ready` is missing: check `/etc/playos/devd.enable` and `/usr/sbin/playos-devd`, and
+`grep "dev companion" /data/log/init.log`. Production images have neither. If the log says
+`tcp listener 127.0.0.1:7788 unavailable`, bring `lo` up (`ifconfig lo up`) and restart devd;
+newer builds retry the bind automatically. If the port accepts but no `hello` arrives, see
+G-038 (console fd bug) — use the fixed image.
+
 ## Fast path: `playos-dev` (Sprint 30)
 
 If the device runs the dev companion, use the typed CLI instead of the manual steps:
 
 ```sh
 cd /home/nikmes/playos/playos-tools/tools/playos-dev
+
+# health (doctor is green only when build-info, shell, icons, logs, network are sane)
 python3 playos_dev.py --host $target doctor
+python3 playos_dev.py --host $target status
+
+# verified push + bind mount + shell restart (old/new PIDs returned)
 python3 playos_dev.py --host $target deploy \
   ../../../playos-refdistro/output/ally/target/usr/bin/playos-shell \
   --assets ../../../playos-refdistro/output/ally/target/usr/share/playos-shell/assets
+
+# inspect, stream, measure, roll back
 python3 playos_dev.py --host $target shot --out /tmp/ally.png
+python3 playos_dev.py --host $target logs shell -f
 python3 playos_dev.py --host $target bench 6
 python3 playos_dev.py --host $target rollback
 ```
 
-It fetches the per-boot token and opens the SSH tunnel itself. Recipe 13 has the full
-troubleshooting list; the manual sections below remain the fallback when devd is absent.
+It fetches the per-boot token and opens the SSH tunnel itself. If the host key changed after
+a reinstall, pass `--ssh-known-hosts ~/.ssh/known_hosts` (after `ssh-keygen -R <ip>`).
+
+### MCP
+
+Register the stdio server once (user-level config):
+
+```json
+"playos-ally": {
+  "command": "python3",
+  "args": ["/home/nikmes/playos/playos-tools/tools/playos-dev/playos_dev.py",
+           "--host", "<ally-ip>", "mcp"],
+  "toolTimeoutMs": 60000
+}
+```
+
+The tools are `mcp__playos-ally__dev_doctor`, `dev_status`, `dev_deploy`, `dev_hotswap`,
+`dev_screenshot`, `dev_logs`, `dev_restart`, `dev_rollback`, `dev_bench`. Edits apply to new
+sessions; verify with `/mcp`.
+
+Recipe 13 has the full troubleshooting list; the manual sections below remain the fallback
+when devd is absent.
 
 ## 1. Confirm it is the Ally, not just any host
 

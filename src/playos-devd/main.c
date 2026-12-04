@@ -823,8 +823,10 @@ op_doctor(client_t *c, int id)
         if (strstr(buf, "/usr/bin/playos-shell")) binds++;
         if (strstr(buf, "/usr/share/playos-shell/assets")) binds++;
     }
-    items[n].name = "bind_mounts"; items[n].ok = binds == 2;
-    snprintf(items[n].detail, sizeof(items[n].detail), "%d/2 mounted", binds); n++;
+    /* A clean image has no binds; a hot-swapped one should have both. */
+    items[n].name = "bind_mounts"; items[n].ok = (binds == 0 || binds == 2);
+    snprintf(items[n].detail, sizeof(items[n].detail), "%d/2 mounted%s",
+             binds, binds == 0 ? " (image shell)" : ""); n++;
 
     int icons = 0;
     DIR *d = opendir("/usr/share/playos-shell/assets/media_bar/icons");
@@ -1747,6 +1749,15 @@ main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     srand((unsigned)time(NULL));
 
+    /* Static storage zeroes fd 0 (stdin), which init points at /dev/console.
+     * Empty client slots must be -1 or poll/read treats the console as a
+     * client and blocks the whole service. */
+    for (int i = 0; i < DEVD_MAX_CLIENTS; i++) {
+        g_clients[i].fd = -1;
+        g_clients[i].stream_fd = -1;
+    }
+    g_upload.fd = -1;
+
     mkdir_p("/data/devd/staging");
     mkdir_p("/data/shell-hotswap");
     write_token();
@@ -1757,14 +1768,30 @@ main(int argc, char **argv)
         log_line("fatal: unix socket setup failed: %s", strerror(errno));
         return 1;
     }
+    double next_tcp_try = 0;
     if (!no_tcp) {
         g_tcp_fd = setup_tcp(listen_arg);
-        if (g_tcp_fd < 0)
-            log_line("warn: tcp listener %s unavailable: %s", listen_arg, strerror(errno));
+        if (g_tcp_fd < 0) {
+            log_line("warn: tcp listener %s unavailable: %s (will retry)",
+                     listen_arg, strerror(errno));
+            next_tcp_try = (double)time(NULL) + 2.0;
+        } else {
+            log_line("tcp listener %s ready", listen_arg);
+        }
     }
     write_ready();
 
     while (g_running) {
+        /* The loopback interface can appear after init starts us. Retry the
+         * optional TCP listener instead of failing for the whole boot. */
+        if (!no_tcp && g_tcp_fd < 0 && (double)time(NULL) >= next_tcp_try) {
+            g_tcp_fd = setup_tcp(listen_arg);
+            if (g_tcp_fd >= 0)
+                log_line("tcp listener %s ready", listen_arg);
+            else
+                next_tcp_try = (double)time(NULL) + 2.0;
+        }
+
         struct pollfd pfds[2 + DEVD_MAX_CLIENTS];
         int map[2 + DEVD_MAX_CLIENTS];
         int n = 0;

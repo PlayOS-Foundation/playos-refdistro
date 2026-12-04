@@ -17,6 +17,24 @@ cd /home/nikmes/playos/playos-refdistro
 A shell-only change **does not need a new USB image**. Rebuild the target shell, stream it
 to `/data`, bind-mount it over the read-only rootfs, and let `playos-init` restart the shell.
 
+## Fast path: `playos-dev` (Sprint 30)
+
+If the device runs the dev companion, use the typed CLI instead of the manual steps:
+
+```sh
+cd /home/nikmes/playos/playos-tools/tools/playos-dev
+python3 playos_dev.py --host $target doctor
+python3 playos_dev.py --host $target deploy \
+  ../../../playos-refdistro/output/ally/target/usr/bin/playos-shell \
+  --assets ../../../playos-refdistro/output/ally/target/usr/share/playos-shell/assets
+python3 playos_dev.py --host $target shot --out /tmp/ally.png
+python3 playos_dev.py --host $target bench 6
+python3 playos_dev.py --host $target rollback
+```
+
+It fetches the per-boot token and opens the SSH tunnel itself. Recipe 13 has the full
+troubleshooting list; the manual sections below remain the fallback when devd is absent.
+
 ## 1. Confirm it is the Ally, not just any host
 
 ```sh

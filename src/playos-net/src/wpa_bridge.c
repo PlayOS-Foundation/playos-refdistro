@@ -107,10 +107,17 @@ const char *wpa_poll_event(playos_wpa *w)
         return "connected";
     if (strstr(buf, "CTRL-EVENT-DISCONNECTED"))
         return "disconnected";
+    if (strstr(buf, "CTRL-EVENT-SSID-TEMP-DISABLED")) {
+        /* Wrong PSK / credentials rejected. Drop the transient network so
+         * wpa_supplicant does not retry a bad key forever, and tell the
+         * caller the attempt failed instead of "connecting". */
+        char rbuf[REPLY_MAX];
+        (void)cmd(w->ctrl, "REMOVE_NETWORK all", rbuf, sizeof(rbuf));
+        return "failed";
+    }
     if (strstr(buf, "CTRL-EVENT-CONNECTING") ||
         strstr(buf, "CTRL-EVENT-ASSOC-REJECT") ||
         strstr(buf, "CTRL-EVENT-AUTH-REJECT") ||
-        strstr(buf, "CTRL-EVENT-SSID-TEMP-DISABLED") ||
         strstr(buf, "CTRL-EVENT-NETWORK-NOT-FOUND"))
         return "connecting";
 
@@ -326,6 +333,10 @@ int wpa_connect(playos_wpa *w, const char *ssid, const char *psk,
         return -1;
     }
 
+    /* Networks are transient here: profiles live in files, so stale entries
+     * from earlier attempts must not linger and race the new one. */
+    (void)cmd(w->ctrl, "REMOVE_NETWORK all", buf, sizeof(buf));
+
     if (cmd(w->ctrl, "ADD_NETWORK", buf, sizeof(buf)) < 0 ||
         strncmp(buf, "FAIL", 4) == 0) {
         if (reason && reason_sz)
@@ -378,8 +389,13 @@ failed:
 int wpa_disconnect(playos_wpa *w)
 {
     char buf[REPLY_MAX];
+    int rc;
 
     if (!w || !w->ctrl)
         return -1;
-    return cmd(w->ctrl, "DISCONNECT", buf, sizeof(buf));
+    rc = cmd(w->ctrl, "DISCONNECT", buf, sizeof(buf));
+    /* Also drop the transient network, otherwise wpa_supplicant reconnects
+     * immediately and the failed credential keeps retrying. */
+    (void)cmd(w->ctrl, "REMOVE_NETWORK all", buf, sizeof(buf));
+    return rc;
 }

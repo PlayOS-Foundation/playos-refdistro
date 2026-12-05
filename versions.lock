@@ -20,12 +20,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=015f411af629c70f403bd68a6867c18f9c9e2d79  # S29 close-out: Media Bar completion, S28 delivered
+PLAYOS_SPEC_COMMIT=81fb4254b1b8842322ecd20f04efd00890c6695a  # S29 close-out: Media Bar completion, S28 delivered
 PLAYOS_PLATFORM_API_COMMIT=f0a2dc3ec9ed01b75ee8c1dccf49a65aaba037c2  # OSK text-entry API (S17)
 PLAYOS_RUNTIME_COMMIT=0325763473694fb72e527e4c475fbfc09ef5d8d3  # protocol: playos_text_v1 + overlay v2 osk
 PLAYOS_INIT_COMMIT=82feaeb59fc44735a8aa69528032a107cddb4091  # supervisor.c restored + text-entry IPC types (S17 step 3)
 PLAYOS_COMPOSITOR_COMMIT=ac09ca2c2b8fed13fa8344083618ca06f85f1fc9  # OSK text broker (S17)
-PLAYOS_SHELL_COMMIT=07dcdfc3c51765b2391b4f0633f269ad20fa0eb1  # S29: four Media Bar columns, five-tab Settings, theme, rail-less recovery/installer
+PLAYOS_SHELL_COMMIT=87331ed981ff698402921836aca1e813ec2a4db7  # S29: four Media Bar columns, five-tab Settings, theme, rail-less recovery/installer
 PLAYOS_SAMPLES_COMMIT=e709f74357ba4af52fd6474fb4bbaf46d8bf1190  # touch-demo + osk-demo samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

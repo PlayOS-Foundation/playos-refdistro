@@ -150,6 +150,14 @@ typedef struct {
     const char *profiles_dir;
     char        ifname[64];
     int         auto_connected;      /* last-profile auto-connect tried once */
+
+    /* Credential waiting for a successful association before it is persisted.
+     * Saving on ConnectNetwork stored wrong passphrases, so every boot retried
+     * them forever. */
+    int         pending_save;
+    char        pending_ssid[PLAYOS_NET_SSID_MAX * 4 + 1];
+    char        pending_sec[PLAYOS_NET_SEC_MAX];
+    char        pending_psk[256];
 } net_state;
 
 /* Try to (re)connect to wpa_supplicant; cheap to call when already connected. */
@@ -272,9 +280,12 @@ static void handle_request(net_state *st, int fd, const char *type,
             return;
         }
 
-        /* Persist for reboot auto-connect. The PSK never reaches the log. */
-        if (profiles_save(st->profiles_dir, ssid, sec, psk) != 0)
-            net_log("WARN", "could not persist profile for '%s'", ssid);
+        /* Do not persist yet: a wrong passphrase would be saved and retried
+         * on every boot. Save when the CONNECTED event arrives. */
+        st->pending_save = 1;
+        snprintf(st->pending_ssid, sizeof(st->pending_ssid), "%s", ssid);
+        snprintf(st->pending_sec, sizeof(st->pending_sec), "%s", sec);
+        snprintf(st->pending_psk, sizeof(st->pending_psk), "%s", psk);
 
         net_log("INFO", "connecting to '%s' (%s)", ssid, sec);
         reply(fd, "ConnectNetworkAck", ack);
@@ -287,6 +298,7 @@ static void handle_request(net_state *st, int fd, const char *type,
             return;
         }
         wpa_disconnect(st->wpa);
+        st->pending_save = 0;
         net_log("INFO", "disconnected on request");
         reply(fd, "DisconnectNetworkAck", NULL);
         return;
@@ -421,6 +433,27 @@ int main(int argc, char **argv)
                 char extra[64];
                 snprintf(extra, sizeof(extra), "\"state\":\"%s\"", state);
                 net_log("INFO", "state -> %s", state);
+
+                if (strcmp(state, "connected") == 0 && st.pending_save) {
+                    /* Only persist the credential that actually associated;
+                     * a stale event for another SSID must not overwrite it. */
+                    char cur_ssid[PLAYOS_NET_SSID_MAX * 4 + 1];
+                    char cur_state[24], cur_ip[64];
+                    int cur_dbm = 0;
+                    int same = (wpa_status(st.wpa, cur_state,
+                                           sizeof(cur_state), cur_ssid,
+                                           sizeof(cur_ssid), cur_ip,
+                                           sizeof(cur_ip), &cur_dbm) == 0) &&
+                               strcmp(cur_ssid, st.pending_ssid) == 0;
+                    if (same &&
+                        profiles_save(st.profiles_dir, st.pending_ssid,
+                                      st.pending_sec, st.pending_psk) != 0)
+                        net_log("WARN", "could not persist profile for '%s'",
+                                st.pending_ssid);
+                    st.pending_save = 0;
+                } else if (strcmp(state, "failed") == 0) {
+                    st.pending_save = 0;
+                }
                 for (int i = 0; i < MAX_CLIENTS; i++)
                     if (clients[i] >= 0)
                         reply(clients[i], "NetworkStateChanged", extra);

@@ -43,6 +43,7 @@
 #define DEVD_MAX_FRAME   (1024u * 1024u)
 #define DEVD_MAX_CHUNK   (64u * 1024u)
 #define DEVD_MAX_UPLOAD  (64u * 1024u * 1024u)
+#define DEVD_MAX_BUNDLE  (256u * 1024u * 1024u)
 #define DEVD_MAX_CLIENTS 2
 #define DEVD_MAX_LINE    4096
 
@@ -52,6 +53,12 @@
 #define DEVD_LOG_PATH    "/data/log/devd.log"
 #define DEVD_STAGING     "/data/devd/staging"
 #define DEVD_HOTSWAP     "/data/shell-hotswap"
+#define DEVD_UPDATES     "/data/updates"
+#define PLAYOS_CONTROL_SOCKET "/run/playos/control.sock"
+#define PLAYOS_CTRL_MAGIC 0x504C4F53u
+#define PLAYOS_CTRL_TIMEOUT_MS 300000
+#define PLAYOS_BOOT_JSON "/EFI/playos/boot.json"
+#define PLAYOS_INIT_LOG  "/data/log/init.log"
 
 static volatile sig_atomic_t g_running = 1;
 static char g_token[65];
@@ -73,6 +80,8 @@ typedef struct {
 } upload_t;
 
 static upload_t g_upload;
+
+static int file_sha256(const char *path, char out[65]);
 
 typedef struct {
     int    fd;
@@ -619,6 +628,40 @@ upload_reset(void)
     g_upload.fd = -1;
 }
 
+int
+devd_upload_kind_valid(const char *kind)
+{
+    return kind && (strcmp(kind, "binary") == 0 ||
+                    strcmp(kind, "assets_tar") == 0 ||
+                    strcmp(kind, "update_bundle") == 0);
+}
+
+size_t
+devd_upload_limit(const char *kind)
+{
+    if (kind && strcmp(kind, "update_bundle") == 0)
+        return DEVD_MAX_BUNDLE;
+    return DEVD_MAX_UPLOAD;
+}
+
+int
+devd_upload_name_valid(const char *kind, const char *name)
+{
+    if (!name || !name[0] || strlen(name) >= 128)
+        return 0;
+    for (const char *p = name; *p; p++) {
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' || *p == '-'))
+            return 0;
+    }
+    if (kind && strcmp(kind, "update_bundle") == 0) {
+        size_t n = strlen(name);
+        if (n <= 8 || strcmp(name + n - 8, ".playosb") != 0)
+            return 0;
+    }
+    return 1;
+}
+
 static int
 upload_begin(cJSON *args, cJSON *resp)
 {
@@ -630,14 +673,11 @@ upload_begin(cJSON *args, cJSON *resp)
 
     if (g_upload.active)
         return -2; /* busy */
-    if (!kind || (strcmp(kind, "binary") != 0 && strcmp(kind, "assets_tar") != 0))
+    if (!devd_upload_kind_valid(kind) || !devd_upload_name_valid(kind, name))
         return -1;
-    if (!name || !sha || strlen(sha) != 64 || size < 0 || (unsigned)size > DEVD_MAX_UPLOAD)
+    if (!sha || strlen(sha) != 64 || size < 0 ||
+        (unsigned long long)size > devd_upload_limit(kind))
         return -1;
-    for (const char *p = name; *p; p++)
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
-              (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' || *p == '-'))
-            return -1;
 
     snprintf(id, sizeof(id), "u-%u-%ld", ++g_stream_seq, (long)getpid());
     snprintf(g_upload.id, sizeof(g_upload.id), "%s", id);
@@ -711,7 +751,10 @@ upload_end(cJSON *args, cJSON *resp)
         return -1;
     sha256_final(&g_upload.sha, digest);
     sha256_hex(digest, sizeof(digest), hex);
-    close(g_upload.fd);
+    if (g_upload.fd >= 0) {
+        fsync(g_upload.fd);
+        close(g_upload.fd);
+    }
     g_upload.fd = -1;
     if (strcmp(hex, g_upload.expected_hex) != 0) {
         unlink(g_upload.path);
@@ -724,6 +767,40 @@ upload_end(cJSON *args, cJSON *resp)
 
     char rel[512];
     snprintf(rel, sizeof(rel), "staging/%s/%s", g_upload.id, g_upload.name);
+
+    if (strcmp(g_upload.kind, "update_bundle") == 0) {
+        char dst[PATH_MAX], dir[300];
+        snprintf(dir, sizeof(dir), "%s/%s", DEVD_STAGING, g_upload.id);
+        if (mkdir_p(DEVD_UPDATES) != 0 ||
+            snprintf(dst, sizeof(dst), "%s/%s", DEVD_UPDATES, g_upload.name) >= (int)sizeof(dst)) {
+            unlink(g_upload.path);
+            rmdir(dir);
+            upload_reset();
+            return -5;
+        }
+        if (access(dst, F_OK) == 0) {
+            char existing[65];
+            if (file_sha256(dst, existing) != 0 || strcmp(existing, hex) != 0) {
+                unlink(g_upload.path);
+                rmdir(dir);
+                upload_reset();
+                return -5;
+            }
+            unlink(g_upload.path);
+        } else if (rename(g_upload.path, dst) != 0) {
+            unlink(g_upload.path);
+            rmdir(dir);
+            upload_reset();
+            return -5;
+        }
+        rmdir(dir);
+        cJSON_AddStringToObject(resp, "path", dst);
+        cJSON_AddStringToObject(resp, "kind", "update_bundle");
+        cJSON_AddStringToObject(resp, "sha256", hex);
+        upload_reset();
+        return 0;
+    }
+
     if (strcmp(g_upload.kind, "assets_tar") == 0) {
         char dir[300], dst[320];
         if (snprintf(dir, sizeof(dir), "%s/%s", DEVD_STAGING, g_upload.id) >= (int)sizeof(dir) ||
@@ -744,6 +821,356 @@ upload_end(cJSON *args, cJSON *resp)
     cJSON_AddStringToObject(resp, "sha256", hex);
     upload_reset();
     return 0;
+}
+
+/* ── Sprint 31: control socket + boot.json ─────────────────────────── */
+
+int
+devd_update_path_valid(const char *path)
+{
+    static const char prefix[] = "/data/updates/";
+    if (!path || strncmp(path, prefix, sizeof(prefix) - 1) != 0)
+        return 0;
+    const char *name = path + sizeof(prefix) - 1;
+    if (strchr(name, '/'))
+        return 0;
+    return devd_upload_name_valid("update_bundle", name);
+}
+
+int
+devd_boot_state_read(const char *path, struct devd_boot_state *out)
+{
+    char buf[8192];
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+
+    cJSON *root = cJSON_Parse(buf);
+    if (!root)
+        return -1;
+    memset(out, 0, sizeof(*out));
+
+    cJSON *active = cJSON_GetObjectItemCaseSensitive(root, "active_slot");
+    if (cJSON_IsString(active) && active->valuestring[0])
+        out->active_slot = active->valuestring[0];
+
+    for (int i = 0; i < 2; i++) {
+        const char *key = i == 0 ? "slot_a" : "slot_b";
+        cJSON *slot = cJSON_GetObjectItemCaseSensitive(root, key);
+        cJSON *ver = slot ? cJSON_GetObjectItemCaseSensitive(slot, "version") : NULL;
+        cJSON *health = slot ? cJSON_GetObjectItemCaseSensitive(slot, "health") : NULL;
+        if (cJSON_IsString(ver))
+            snprintf(out->version[i], sizeof(out->version[i]), "%s", ver->valuestring);
+        if (cJSON_IsString(health))
+            snprintf(out->health[i], sizeof(out->health[i]), "%s", health->valuestring);
+    }
+    cJSON_Delete(root);
+    return (out->active_slot == 'a' || out->active_slot == 'b') ? 0 : -1;
+}
+
+static int
+bundle_version(const char *path, char *out, size_t outsz)
+{
+    out[0] = '\0';
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    unsigned char hdr[8];
+    if (fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr) ||
+        memcmp(hdr, "PBS1", 4) != 0) {
+        fclose(f);
+        return -1;
+    }
+    uint32_t hl = (uint32_t)hdr[4] | ((uint32_t)hdr[5] << 8) |
+                  ((uint32_t)hdr[6] << 16) | ((uint32_t)hdr[7] << 24);
+    if (hl == 0 || hl > 4096) {
+        fclose(f);
+        return -1;
+    }
+    char *json = malloc(hl + 1);
+    if (!json) {
+        fclose(f);
+        return -1;
+    }
+    if (fread(json, 1, hl, f) != hl) {
+        free(json);
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
+    json[hl] = '\0';
+    cJSON *root = cJSON_Parse(json);
+    free(json);
+    if (!root)
+        return -1;
+    cJSON *ver = cJSON_GetObjectItemCaseSensitive(root, "version");
+    int rc = -1;
+    if (cJSON_IsString(ver) && ver->valuestring[0]) {
+        snprintf(out, outsz, "%s", ver->valuestring);
+        rc = 0;
+    }
+    cJSON_Delete(root);
+    return rc;
+}
+
+static int
+ctrl_open(void)
+{
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+    if (fd < 0)
+        return -1;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", PLAYOS_CONTROL_SOCKET);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        close(fd);
+        return -1;
+    }
+    struct timeval tv = { .tv_sec = PLAYOS_CTRL_TIMEOUT_MS / 1000,
+                          .tv_usec = (PLAYOS_CTRL_TIMEOUT_MS % 1000) * 1000 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    return fd;
+}
+
+static int
+ctrl_send(int fd, const char *body)
+{
+    unsigned char hdr[8];
+    uint32_t magic = PLAYOS_CTRL_MAGIC;
+    uint32_t len = (uint32_t)strlen(body);
+    memcpy(hdr, &magic, 4);
+    memcpy(hdr + 4, &len, 4);
+    struct iovec iov[2] = {
+        { .iov_base = hdr, .iov_len = sizeof(hdr) },
+        { .iov_base = (void *)body, .iov_len = len },
+    };
+    struct msghdr msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_iov = iov;
+    msg.msg_iovlen = 2;
+    return sendmsg(fd, &msg, MSG_NOSIGNAL) < 0 ? -1 : 0;
+}
+
+/* Returns 1 with a malloc'd body, 0 on EOF, -1 on error/timeout. */
+static int
+ctrl_recv(int fd, char **body_out)
+{
+    unsigned char buf[8 + 65536];
+    ssize_t n = recv(fd, buf, sizeof(buf), 0);
+    if (n == 0)
+        return 0;
+    if (n < 8)
+        return -1;
+    uint32_t magic, len;
+    memcpy(&magic, buf, 4);
+    memcpy(&len, buf + 4, 4);
+    if (magic != PLAYOS_CTRL_MAGIC || (size_t)len != (size_t)n - 8)
+        return -1;
+    char *body = malloc(len + 1);
+    if (!body)
+        return -1;
+    memcpy(body, buf + 8, len);
+    body[len] = '\0';
+    *body_out = body;
+    return 1;
+}
+
+static int
+ctrl_request(const char *body, char *err, size_t errsz)
+{
+    int fd = ctrl_open();
+    if (fd < 0) {
+        snprintf(err, errsz, "control socket unavailable");
+        return -1;
+    }
+    if (ctrl_send(fd, body) != 0) {
+        close(fd);
+        snprintf(err, errsz, "control send failed");
+        return -1;
+    }
+
+    char *reply = NULL;
+    int r = ctrl_recv(fd, &reply);
+    if (r <= 0) {
+        close(fd);
+        snprintf(err, errsz, r == 0 ? "control closed before ack"
+                                   : "control recv failed");
+        return -1;
+    }
+
+    cJSON *root = cJSON_Parse(reply);
+    free(reply);
+    const char *type = root ? jstr(root, "type") : NULL;
+    if (type && strcmp(type, "ApplyUpdateError") == 0) {
+        const char *reason = jstr(root, "reason");
+        snprintf(err, errsz, "%s", reason ? reason : "invalid_bundle");
+        cJSON_Delete(root);
+        close(fd);
+        return -1;
+    }
+    if (!type || strcmp(type, "ApplyUpdateAck") != 0) {
+        cJSON_Delete(root);
+        close(fd);
+        snprintf(err, errsz, "unexpected control reply");
+        return -1;
+    }
+    cJSON_Delete(root);
+
+    /* The handler runs synchronously and init closes the fd when it returns.
+     * Read to EOF; a timeout is a failure, not success. */
+    for (;;) {
+        char *more = NULL;
+        r = ctrl_recv(fd, &more);
+        free(more);
+        if (r == 0)
+            break;
+        if (r < 0) {
+            close(fd);
+            snprintf(err, errsz, "update timed out");
+            return -1;
+        }
+    }
+    close(fd);
+    err[0] = '\0';
+    return 0;
+}
+
+static void
+last_apply_failure(char *out, size_t outsz)
+{
+    out[0] = '\0';
+    FILE *f = fopen(PLAYOS_INIT_LOG, "rb");
+    if (!f)
+        return;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return;
+    }
+    long sz = ftell(f);
+    long start = sz > 8192 ? sz - 8192 : 0;
+    if (start < 0 || fseek(f, start, SEEK_SET) != 0) {
+        fclose(f);
+        return;
+    }
+    char buf[8193];
+    size_t n = fread(buf, 1, 8192, f);
+    fclose(f);
+    buf[n] = '\0';
+
+    char *last = NULL;
+    for (char *p = buf; (p = strstr(p, "ApplyUpdate failed")) != NULL; p++)
+        last = p;
+    if (!last)
+        return;
+    char *nl = strchr(last, '\n');
+    size_t len = nl ? (size_t)(nl - last) : strlen(last);
+    if (len >= outsz)
+        len = outsz - 1;
+    memcpy(out, last, len);
+    out[len] = '\0';
+}
+
+static void
+op_update(client_t *c, int id, cJSON *args)
+{
+    const char *path = jstr(args, "path");
+    if (!devd_update_path_valid(path) || access(path, R_OK) != 0) {
+        send_error(c, id, "not_found", "bundle not found under /data/updates");
+        return;
+    }
+
+    struct devd_boot_state before, after;
+    if (devd_boot_state_read(PLAYOS_BOOT_JSON, &before) != 0) {
+        send_error(c, id, "internal", "boot.json unreadable before update");
+        return;
+    }
+
+    char version[64];
+    (void)bundle_version(path, version, sizeof(version));
+
+    cJSON *msg = cJSON_CreateObject();
+    cJSON_AddNumberToObject(msg, "v", 1);
+    cJSON_AddStringToObject(msg, "type", "ApplyUpdate");
+    cJSON_AddStringToObject(msg, "path", path);
+    char *body = cJSON_PrintUnformatted(msg);
+    cJSON_Delete(msg);
+    if (!body) {
+        send_error(c, id, "internal", "cannot build request");
+        return;
+    }
+
+    log_line("update begin path=%s", path);
+    char err[160];
+    int rc = ctrl_request(body, err, sizeof(err));
+    cJSON_free(body);
+    if (rc != 0) {
+        log_line("update failed: %s", err);
+        const char *code = "apply_failed";
+        if (strcmp(err, "game_running") == 0 || strcmp(err, "invalid_bundle") == 0)
+            code = err;
+        send_error(c, id, code, err);
+        return;
+    }
+
+    if (devd_boot_state_read(PLAYOS_BOOT_JSON, &after) != 0) {
+        send_error(c, id, "apply_unknown", "boot.json unreadable after update");
+        return;
+    }
+
+    int idx = after.active_slot == 'b' ? 1 : 0;
+    int flipped = after.active_slot != before.active_slot;
+    int pending = strcmp(after.health[idx], "pending") == 0;
+    int version_ok = version[0] == '\0' || strcmp(after.version[idx], version) == 0;
+    if (!flipped || !pending || !version_ok) {
+        char detail[256];
+        last_apply_failure(detail, sizeof(detail));
+        log_line("update not applied: slot=%c health=%s version=%s",
+                 after.active_slot, after.health[idx], after.version[idx]);
+        send_error(c, id, "apply_failed",
+                   detail[0] ? detail : "slot did not switch to pending");
+        return;
+    }
+
+    char slot[2] = { after.active_slot, '\0' };
+    log_line("update applied slot=%c version=%s", after.active_slot,
+             after.version[idx]);
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "accepted", 1);
+    cJSON_AddStringToObject(r, "active_slot", slot);
+    cJSON_AddStringToObject(r, "version", after.version[idx]);
+    cJSON_AddStringToObject(r, "health", after.health[idx]);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_reboot(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    int fd = ctrl_open();
+    if (fd < 0) {
+        send_error(c, id, "internal", "control socket unavailable");
+        return;
+    }
+    const char *body = "{\"v\":1,\"type\":\"Reboot\"}";
+    if (ctrl_send(fd, body) == 0) {
+        char *reply = NULL;
+        (void)ctrl_recv(fd, &reply);   /* ack or EOF; the device is going down */
+        free(reply);
+    }
+    close(fd);
+    log_line("reboot requested");
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "reboot", "requested");
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
 }
 
 /* ── operations ────────────────────────────────────────────────────── */
@@ -777,7 +1204,8 @@ op_hello(client_t *c, int id, cJSON *args)
     cJSON_AddNumberToObject(r, "protocol", 1);
     cJSON *caps = cJSON_CreateArray();
     const char *names[] = {"doctor", "status", "push", "hotswap", "rollback",
-                           "screenshot", "download", "logs", "restart", "bench"};
+                           "screenshot", "download", "logs", "restart", "bench",
+                           "update", "reboot"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
     cJSON_AddItemToObject(r, "capabilities", caps);
@@ -1602,6 +2030,11 @@ process_line(client_t *c, char *line)
         op_logs_stop(c, id, args);
     } else if (strcmp(op, "bench") == 0) {
         op_bench(c, id, args);
+    } else if (strcmp(op, "update") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_update(c, id, args);
+    } else if (strcmp(op, "reboot") == 0) {
+        op_reboot(c, id, args);
     } else {
         send_error(c, id, "unsupported", "unknown op");
     }

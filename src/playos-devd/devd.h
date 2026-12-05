@@ -21,6 +21,21 @@ int   devd_base64_decode(const char *in, unsigned char **out, size_t *out_len);
  * Returns 0 and writes the resolved path on success. */
 int devd_path_join(const char *root, const char *rel, char *out, size_t outsz);
 
+/* Sprint 31: display update path policy and boot.json reader. */
+struct devd_boot_state {
+    char active_slot;          /* 'a' or 'b' */
+    char version[2][64];       /* [0]=slot a, [1]=slot b */
+    char health[2][16];
+};
+
+int devd_update_path_valid(const char *path);
+int devd_boot_state_read(const char *path, struct devd_boot_state *out);
+
+/* Upload kind/cap policy (Sprint 31). */
+int    devd_upload_kind_valid(const char *kind);
+int    devd_upload_name_valid(const char *kind, const char *name);
+size_t devd_upload_limit(const char *kind);
+
 /* Strict ustar extraction: regular files and directories only. */
 int devd_tar_extract(const char *tar_path, const char *dst_dir);
 

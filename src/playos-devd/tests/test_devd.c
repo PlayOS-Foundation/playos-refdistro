@@ -58,6 +58,67 @@ test_sha(void)
 }
 
 static void
+test_upload_rules(void)
+{
+    CHECK(devd_upload_kind_valid("binary"));
+    CHECK(devd_upload_kind_valid("assets_tar"));
+    CHECK(devd_upload_kind_valid("update_bundle"));
+    CHECK(!devd_upload_kind_valid("bundle"));
+    CHECK(!devd_upload_kind_valid(NULL));
+
+    CHECK(devd_upload_limit("binary") == 64u * 1024u * 1024u);
+    CHECK(devd_upload_limit("assets_tar") == 64u * 1024u * 1024u);
+    CHECK(devd_upload_limit("update_bundle") == 256u * 1024u * 1024u);
+
+    CHECK(devd_upload_name_valid("update_bundle", "playos-0.2.0.playosb"));
+    CHECK(devd_upload_name_valid("update_bundle", "a_b-1.playosb"));
+    CHECK(!devd_upload_name_valid("update_bundle", "playos-0.2.0.img"));
+    CHECK(!devd_upload_name_valid("update_bundle", ".playosb"));
+    CHECK(!devd_upload_name_valid("update_bundle", "../x.playosb"));
+    CHECK(!devd_upload_name_valid("update_bundle", "a/b.playosb"));
+    CHECK(devd_upload_name_valid("binary", "playos-shell"));
+    CHECK(!devd_upload_name_valid("binary", "a b"));
+}
+
+static void
+test_update_paths(void)
+{
+    CHECK(devd_update_path_valid("/data/updates/playos-0.3.0.playosb"));
+    CHECK(!devd_update_path_valid("/data/updates/sub/x.playosb"));
+    CHECK(!devd_update_path_valid("/tmp/x.playosb"));
+    CHECK(!devd_update_path_valid("/data/updates/x.img"));
+    CHECK(!devd_update_path_valid("/data/updates/../x.playosb"));
+    CHECK(!devd_update_path_valid(NULL));
+}
+
+static void
+test_boot_state(void)
+{
+    char tmpl[] = "/tmp/devd-boot-XXXXXX";
+    char *dir = mkdtemp(tmpl);
+    char path[PATH_MAX];
+    struct devd_boot_state bs;
+
+    CHECK(dir != NULL);
+    snprintf(path, sizeof(path), "%s/boot.json", dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f) {
+        fputs("{\"v\":1,\"active_slot\":\"b\","
+              "\"slot_a\":{\"version\":\"0.2.0\",\"health\":\"good\"},"
+              "\"slot_b\":{\"version\":\"0.3.0\",\"health\":\"pending\"}}", f);
+        fclose(f);
+    }
+    CHECK(devd_boot_state_read(path, &bs) == 0);
+    CHECK(bs.active_slot == 'b');
+    CHECK(strcmp(bs.version[1], "0.3.0") == 0);
+    CHECK(strcmp(bs.health[1], "pending") == 0);
+    CHECK(strcmp(bs.health[0], "good") == 0);
+    unlink(path);
+    rmdir(dir);
+}
+
+static void
 test_paths(void)
 {
     char tmpl[] = "/tmp/devd-test-XXXXXX";
@@ -125,6 +186,9 @@ main(void)
 {
     test_base64();
     test_sha();
+    test_upload_rules();
+    test_update_paths();
+    test_boot_state();
     test_paths();
     test_tar();
     if (failures) {

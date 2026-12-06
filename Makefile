@@ -348,12 +348,20 @@ intel-dev-flash: intel-dev-usb-image ## Flash dev Intel USB image (prompts for d
 VERSION ?= 0.2.0
 
 .PHONY: update-bundle
-update-bundle: ## Build a dev-signed update bundle from the ally rootfs.squashfs
+update-bundle: ## Build a dev-signed update bundle from the ally rootfs (+ boot if built)
 	@echo "==> Building update bundle (version $(VERSION))..."
-	@bash "$(SCRIPTS_DIR)/create-update-bundle.sh" \
-		"$(ALLY_OUTPUT)/images/rootfs.squashfs" \
-		"$(VERSION)" \
-		"$(CURDIR)/output/images/playos-$(VERSION).playosb"
+	@if [ -f "$(ALLY_OUTPUT)/images/bzImage.install" ]; then \
+		bash "$(SCRIPTS_DIR)/create-update-bundle.sh" \
+			"$(ALLY_OUTPUT)/images/rootfs.squashfs" \
+			"$(VERSION)" \
+			"$(CURDIR)/output/images/playos-$(VERSION).playosb" \
+			"$(ALLY_OUTPUT)/images/bzImage.install"; \
+	else \
+		bash "$(SCRIPTS_DIR)/create-update-bundle.sh" \
+			"$(ALLY_OUTPUT)/images/rootfs.squashfs" \
+			"$(VERSION)" \
+			"$(CURDIR)/output/images/playos-$(VERSION).playosb"; \
+	fi
 
 # ── Clean targets ────────────────────────────────────────────────────────
 .PHONY: clean

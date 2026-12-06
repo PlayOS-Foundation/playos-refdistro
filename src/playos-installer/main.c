@@ -563,6 +563,12 @@ run_install_step(struct installer *st)
 {
     struct playos_install_ctx *c = &st->ictx;
 
+    /* The auto path never went through the UI's engine setup; initialise it
+     * once so ctx->device is normalised before the first step. */
+    if (c->device[0] == '\0')
+        playos_install_ctx_init(c, st->disks[st->cursor].device,
+                                st->payload_mount);
+
     c->step_index  = st->step_index;
     c->target_device = st->disks[st->cursor].device;
     c->payload_mount = st->payload_mount;

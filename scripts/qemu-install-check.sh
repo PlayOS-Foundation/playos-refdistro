@@ -187,7 +187,7 @@ if [[ -n "$LOOP_DEV" ]]; then
     M="$(mktemp -d)"
     # Installed layout: p1 = ESP (BOOTX64.EFI), p2 = raw squashfs rootfs.
     if sudo mount "${LOOP_DEV}p1" "$M" 2>/dev/null; then
-        local esp_ok=1
+        esp_ok=1
         if [[ -f "$M/EFI/BOOT/BOOTX64.EFI" ]]; then
             echo "  [OK] target ESP has EFI/BOOT/BOOTX64.EFI"
         else

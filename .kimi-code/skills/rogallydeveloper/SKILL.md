@@ -31,7 +31,7 @@ to `/data`, bind-mount it over the read-only rootfs, and let `playos-init` resta
 
 The host tooling lives in **`playos-tools/tools/playos-dev/`**:
 
-- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench/update/reboot/display/config/games/slots/discover)
+- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench/update/reboot/display/config/games/slots/discover/input/seq/test)
 - `playos_dev_mcp.py` — stdio MCP server (nine tools)
 
 Health check without the CLI:
@@ -110,7 +110,7 @@ Register the stdio server once (user-level config):
 
 The tools are `mcp__playos-ally__dev_doctor`, `dev_status`, `dev_deploy`, `dev_hotswap`,
 `dev_update`, `dev_reboot`, `dev_display`, `dev_config`, `dev_games`, `dev_slots`,
-`dev_discover`, `dev_deploy_all`,
+`dev_discover`, `dev_deploy_all`, `dev_input`, `dev_test`,
 `dev_screenshot`, `dev_logs`, `dev_restart`, `dev_rollback`, `dev_bench`. Edits apply to new
 sessions; verify with `/mcp`.
 

@@ -38,6 +38,11 @@ int devd_config_value_valid(const char *key, const char *value);
 int devd_display_mode_valid(const char *mode);
 int devd_game_id_valid(const char *id);
 
+/* Sprint 43: uinput code names (host-testable). */
+int devd_pad_button_code(const char *name);
+int devd_pad_axis_code(const char *name, int *min, int *max);
+int devd_key_code(const char *name);
+
 /* Upload kind/cap policy (Sprint 31). */
 int    devd_upload_kind_valid(const char *kind);
 int    devd_upload_name_valid(const char *kind, const char *name);

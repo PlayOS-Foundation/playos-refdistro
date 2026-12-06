@@ -18,6 +18,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
+#include <linux/input-event-codes.h>
+#include <linux/uinput.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -68,6 +70,8 @@ static int g_unix_fd = -1;
 static int g_tcp_fd = -1;
 static int g_beacon_fd = -1;
 static int g_beacon_port = 7788;
+static int g_uinput_pad = -1;
+static int g_uinput_kbd = -1;
 static unsigned g_stream_seq = 0;
 
 typedef struct {
@@ -1267,7 +1271,8 @@ op_hello(client_t *c, int id, cJSON *args)
                            "screenshot", "download", "logs", "restart", "bench",
                            "update", "reboot", "display", "display_set", "config",
                            "config_set", "games", "games_launch", "games_terminate",
-                           "slots", "slots_rollback"};
+                           "slots", "slots_rollback", "input_attach",
+                           "input_destroy", "input", "input_seq"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
     cJSON_AddItemToObject(r, "capabilities", caps);
@@ -2715,6 +2720,376 @@ op_slots_rollback(client_t *c, int id, cJSON *args)
     send_json(c, o);
 }
 
+/* ── Sprint 43: virtual input (uinput) ────────────────────────────── */
+
+struct input_code {
+    const char *name;
+    int code;
+    int min;
+    int max;
+};
+
+static const struct input_code k_pad_buttons[] = {
+    { "SOUTH", BTN_SOUTH, 0, 1 }, { "EAST", BTN_EAST, 0, 1 },
+    { "NORTH", BTN_NORTH, 0, 1 }, { "WEST", BTN_WEST, 0, 1 },
+    { "TL", BTN_TL, 0, 1 }, { "TR", BTN_TR, 0, 1 },
+    { "TL2", BTN_TL2, 0, 1 }, { "TR2", BTN_TR2, 0, 1 },
+    { "SELECT", BTN_SELECT, 0, 1 }, { "START", BTN_START, 0, 1 },
+    { "MODE", BTN_MODE, 0, 1 },
+    { "THUMBL", BTN_THUMBL, 0, 1 }, { "THUMBR", BTN_THUMBR, 0, 1 },
+    { "DPAD_UP", BTN_DPAD_UP, 0, 1 }, { "DPAD_DOWN", BTN_DPAD_DOWN, 0, 1 },
+    { "DPAD_LEFT", BTN_DPAD_LEFT, 0, 1 }, { "DPAD_RIGHT", BTN_DPAD_RIGHT, 0, 1 },
+};
+
+static const struct input_code k_pad_axes[] = {
+    { "LEFT_X", ABS_X, -32768, 32767 }, { "LEFT_Y", ABS_Y, -32768, 32767 },
+    { "RIGHT_X", ABS_RX, -32768, 32767 }, { "RIGHT_Y", ABS_RY, -32768, 32767 },
+    { "LEFT_TRIGGER", ABS_Z, 0, 255 }, { "RIGHT_TRIGGER", ABS_RZ, 0, 255 },
+    { "DPAD_X", ABS_HAT0X, -1, 1 }, { "DPAD_Y", ABS_HAT0Y, -1, 1 },
+};
+
+static const struct input_code k_keys[] = {
+    { "A", KEY_A, 0, 1 }, { "B", KEY_B, 0, 1 }, { "C", KEY_C, 0, 1 },
+    { "D", KEY_D, 0, 1 }, { "E", KEY_E, 0, 1 }, { "F", KEY_F, 0, 1 },
+    { "G", KEY_G, 0, 1 }, { "H", KEY_H, 0, 1 }, { "I", KEY_I, 0, 1 },
+    { "J", KEY_J, 0, 1 }, { "K", KEY_K, 0, 1 }, { "L", KEY_L, 0, 1 },
+    { "M", KEY_M, 0, 1 }, { "N", KEY_N, 0, 1 }, { "O", KEY_O, 0, 1 },
+    { "P", KEY_P, 0, 1 }, { "Q", KEY_Q, 0, 1 }, { "R", KEY_R, 0, 1 },
+    { "S", KEY_S, 0, 1 }, { "T", KEY_T, 0, 1 }, { "U", KEY_U, 0, 1 },
+    { "V", KEY_V, 0, 1 }, { "W", KEY_W, 0, 1 }, { "X", KEY_X, 0, 1 },
+    { "Y", KEY_Y, 0, 1 }, { "Z", KEY_Z, 0, 1 },
+    { "0", KEY_0, 0, 1 }, { "1", KEY_1, 0, 1 }, { "2", KEY_2, 0, 1 },
+    { "3", KEY_3, 0, 1 }, { "4", KEY_4, 0, 1 }, { "5", KEY_5, 0, 1 },
+    { "6", KEY_6, 0, 1 }, { "7", KEY_7, 0, 1 }, { "8", KEY_8, 0, 1 },
+    { "9", KEY_9, 0, 1 },
+    { "ENTER", KEY_ENTER, 0, 1 }, { "ESC", KEY_ESC, 0, 1 },
+    { "SPACE", KEY_SPACE, 0, 1 }, { "TAB", KEY_TAB, 0, 1 },
+    { "BACKSPACE", KEY_BACKSPACE, 0, 1 },
+    { "UP", KEY_UP, 0, 1 }, { "DOWN", KEY_DOWN, 0, 1 },
+    { "LEFT", KEY_LEFT, 0, 1 }, { "RIGHT", KEY_RIGHT, 0, 1 },
+};
+
+static const unsigned short k_axis_reset[] = {
+    ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y,
+};
+
+static int k_pressed[64];
+static int k_pressed_n;
+
+int
+devd_pad_button_code(const char *name)
+{
+    for (size_t i = 0; i < sizeof(k_pad_buttons) / sizeof(k_pad_buttons[0]); i++)
+        if (name && strcmp(name, k_pad_buttons[i].name) == 0)
+            return k_pad_buttons[i].code;
+    return -1;
+}
+
+int
+devd_pad_axis_code(const char *name, int *min, int *max)
+{
+    for (size_t i = 0; i < sizeof(k_pad_axes) / sizeof(k_pad_axes[0]); i++) {
+        if (name && strcmp(name, k_pad_axes[i].name) == 0) {
+            if (min) *min = k_pad_axes[i].min;
+            if (max) *max = k_pad_axes[i].max;
+            return k_pad_axes[i].code;
+        }
+    }
+    return -1;
+}
+
+int
+devd_key_code(const char *name)
+{
+    for (size_t i = 0; i < sizeof(k_keys) / sizeof(k_keys[0]); i++)
+        if (name && strcmp(name, k_keys[i].name) == 0)
+            return k_keys[i].code;
+    return -1;
+}
+
+static int
+uinput_emit(int fd, unsigned short type, unsigned short code, int value)
+{
+    struct input_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = type;
+    ev.code = code;
+    ev.value = value;
+    if (write(fd, &ev, sizeof(ev)) != (ssize_t)sizeof(ev))
+        return -1;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = EV_SYN;
+    ev.code = SYN_REPORT;
+    return write(fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev) ? 0 : -1;
+}
+
+static int
+uinput_abs_setup(int fd, int code, int min, int max)
+{
+    struct uinput_abs_setup abs;
+    memset(&abs, 0, sizeof(abs));
+    abs.code = (unsigned short)code;
+    abs.absinfo.minimum = min;
+    abs.absinfo.maximum = max;
+    if (ioctl(fd, UI_SET_ABSBIT, code) < 0)
+        return -1;
+    return ioctl(fd, UI_ABS_SETUP, &abs) < 0 ? -1 : 0;
+}
+
+static int
+uinput_create_pad(void)
+{
+    int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    if (ioctl(fd, UI_SET_EVBIT, EV_KEY) < 0 ||
+        ioctl(fd, UI_SET_EVBIT, EV_ABS) < 0)
+        goto fail;
+    for (size_t i = 0; i < sizeof(k_pad_buttons) / sizeof(k_pad_buttons[0]); i++)
+        if (ioctl(fd, UI_SET_KEYBIT, k_pad_buttons[i].code) < 0)
+            goto fail;
+    for (size_t i = 0; i < sizeof(k_pad_axes) / sizeof(k_pad_axes[0]); i++)
+        if (uinput_abs_setup(fd, k_pad_axes[i].code,
+                             k_pad_axes[i].min, k_pad_axes[i].max) != 0)
+            goto fail;
+
+    struct uinput_setup us;
+    memset(&us, 0, sizeof(us));
+    us.id.bustype = BUS_USB;
+    us.id.vendor = 0x045e;   /* Xbox 360 pad profile */
+    us.id.product = 0x028e;
+    us.id.version = 1;
+    snprintf(us.name, sizeof(us.name), "PlayOS Virtual Gamepad");
+    if (ioctl(fd, UI_DEV_SETUP, &us) < 0 || ioctl(fd, UI_DEV_CREATE) < 0)
+        goto fail;
+    return fd;
+fail:
+    close(fd);
+    return -1;
+}
+
+static int
+uinput_create_kbd(void)
+{
+    int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    if (ioctl(fd, UI_SET_EVBIT, EV_KEY) < 0)
+        goto fail;
+    for (size_t i = 0; i < sizeof(k_keys) / sizeof(k_keys[0]); i++)
+        if (ioctl(fd, UI_SET_KEYBIT, k_keys[i].code) < 0)
+            goto fail;
+    struct uinput_setup us;
+    memset(&us, 0, sizeof(us));
+    us.id.bustype = BUS_USB;
+    us.id.vendor = 0x1209;
+    us.id.product = 0x0001;
+    us.id.version = 1;
+    snprintf(us.name, sizeof(us.name), "PlayOS Virtual Keyboard");
+    if (ioctl(fd, UI_DEV_SETUP, &us) < 0 || ioctl(fd, UI_DEV_CREATE) < 0)
+        goto fail;
+    return fd;
+fail:
+    close(fd);
+    return -1;
+}
+
+static void
+uinput_destroy_fd(int *fd)
+{
+    if (*fd >= 0) {
+        (void)ioctl(*fd, UI_DEV_DESTROY);
+        close(*fd);
+        *fd = -1;
+    }
+}
+
+static int
+ensure_pad(void)
+{
+    if (g_uinput_pad < 0)
+        g_uinput_pad = uinput_create_pad();
+    return g_uinput_pad;
+}
+
+static int
+ensure_kbd(void)
+{
+    if (g_uinput_kbd < 0)
+        g_uinput_kbd = uinput_create_kbd();
+    return g_uinput_kbd;
+}
+
+static void
+release_all(void)
+{
+    int fd = g_uinput_pad >= 0 ? g_uinput_pad : g_uinput_kbd;
+    if (fd >= 0)
+        for (int i = 0; i < k_pressed_n; i++)
+            (void)uinput_emit(fd, EV_KEY, (unsigned short)k_pressed[i], 0);
+    k_pressed_n = 0;
+    if (g_uinput_pad >= 0)
+        for (size_t i = 0; i < sizeof(k_axis_reset) / sizeof(k_axis_reset[0]); i++)
+            (void)uinput_emit(g_uinput_pad, EV_ABS, k_axis_reset[i], 0);
+}
+
+static int
+inject_event(const char *kind, const char *event, const char *code,
+             int value, int hold_ms)
+{
+    int is_kbd = kind && strcmp(kind, "keyboard") == 0;
+    if (is_kbd) {
+        int kc = devd_key_code(code);
+        int fd = ensure_kbd();
+        if (kc < 0 || fd < 0)
+            return -1;
+        if (hold_ms > 0) {
+            if (uinput_emit(fd, EV_KEY, (unsigned short)kc, 1) != 0)
+                return -1;
+            usleep((useconds_t)hold_ms * 1000);
+            return uinput_emit(fd, EV_KEY, (unsigned short)kc, 0);
+        }
+        if (value && k_pressed_n < (int)(sizeof(k_pressed) / sizeof(k_pressed[0])))
+            k_pressed[k_pressed_n++] = kc;
+        return uinput_emit(fd, EV_KEY, (unsigned short)kc, value ? 1 : 0);
+    }
+
+    if (event && strcmp(event, "axis") == 0) {
+        int min = 0, max = 0;
+        int ac = devd_pad_axis_code(code, &min, &max);
+        int fd = ensure_pad();
+        if (ac < 0 || fd < 0)
+            return -1;
+        if (value < min) value = min;
+        if (value > max) value = max;
+        if (uinput_emit(fd, EV_ABS, (unsigned short)ac, value) != 0)
+            return -1;
+        if (hold_ms > 0) {
+            usleep((useconds_t)hold_ms * 1000);
+            return uinput_emit(fd, EV_ABS, (unsigned short)ac, 0);
+        }
+        return 0;
+    }
+
+    int bc = devd_pad_button_code(code);
+    int fd = ensure_pad();
+    if (bc < 0 || fd < 0)
+        return -1;
+    if (hold_ms > 0) {
+        if (uinput_emit(fd, EV_KEY, (unsigned short)bc, 1) != 0)
+            return -1;
+        usleep((useconds_t)hold_ms * 1000);
+        return uinput_emit(fd, EV_KEY, (unsigned short)bc, 0);
+    }
+    if (value && k_pressed_n < (int)(sizeof(k_pressed) / sizeof(k_pressed[0])))
+        k_pressed[k_pressed_n++] = bc;
+    return uinput_emit(fd, EV_KEY, (unsigned short)bc, value ? 1 : 0);
+}
+
+static void
+op_input(client_t *c, int id, cJSON *args)
+{
+    const char *kind = jstr(args, "kind");
+    const char *event = jstr(args, "event");
+    const char *code = jstr(args, "code");
+    int value = jint(args, "value", 1);
+    int hold_ms = jint(args, "hold_ms", 0);
+    if (hold_ms < 0) hold_ms = 0;
+    if (hold_ms > 5000) hold_ms = 5000;
+
+    if (!code || inject_event(kind, event, code, value, hold_ms) != 0) {
+        send_error(c, id, "bad_request", "unknown code or /dev/uinput unavailable");
+        return;
+    }
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "injected", 1);
+    cJSON_AddStringToObject(r, "code", code);
+    cJSON *ev = cJSON_GetObjectItemCaseSensitive(args, "event");
+    (void)ev;
+    cJSON_AddNumberToObject(r, "value", value);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_input_attach(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    int pad = ensure_pad();
+    int kbd = ensure_kbd();
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "gamepad", pad >= 0);
+    cJSON_AddBoolToObject(r, "keyboard", kbd >= 0);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_input_destroy(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    release_all();
+    uinput_destroy_fd(&g_uinput_pad);
+    uinput_destroy_fd(&g_uinput_kbd);
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "destroyed", 1);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_input_seq(client_t *c, int id, cJSON *args)
+{
+    cJSON *steps = cJSON_GetObjectItemCaseSensitive(args, "steps");
+    if (!cJSON_IsArray(steps)) {
+        send_error(c, id, "bad_request", "steps must be an array");
+        return;
+    }
+    int index = 0;
+    cJSON *step;
+    cJSON_ArrayForEach(step, steps) {
+        const char *op = jstr(step, "op");
+        if (op && strcmp(op, "wait") == 0) {
+            int ms = jint(step, "ms", 0);
+            if (ms > 0) usleep((useconds_t)(ms > 10000 ? 10000 : ms) * 1000);
+            index++;
+            continue;
+        }
+        const char *kind = jstr(step, "kind");
+        const char *event = jstr(step, "event");
+        const char *code = jstr(step, "code");
+        int value = jint(step, "value", 1);
+        int hold = jint(step, "hold_ms", 0);
+        if (!code || (devd_pad_button_code(code) < 0 &&
+                      devd_pad_axis_code(code, NULL, NULL) < 0 &&
+                      devd_key_code(code) < 0)) {
+            release_all();
+            char msg[96];
+            snprintf(msg, sizeof(msg), "bad step %d", index);
+            send_error(c, id, "bad_request", msg);
+            return;
+        }
+        if (inject_event(kind, event, code, value, hold) != 0) {
+            release_all();
+            char msg[96];
+            snprintf(msg, sizeof(msg), "input failed at step %d", index);
+            send_error(c, id, "input_failed", msg);
+            return;
+        }
+        index++;
+    }
+    release_all();
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddNumberToObject(r, "steps", index);
+    cJSON_AddBoolToObject(r, "ok", 1);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
 /* ── request dispatch ──────────────────────────────────────────────── */
 
 static void
@@ -2794,6 +3169,16 @@ process_line(client_t *c, char *line)
         op_slots(c, id, args);
     } else if (strcmp(op, "slots_rollback") == 0) {
         op_slots_rollback(c, id, args);
+    } else if (strcmp(op, "input_attach") == 0) {
+        op_input_attach(c, id, args);
+    } else if (strcmp(op, "input_destroy") == 0) {
+        op_input_destroy(c, id, args);
+    } else if (strcmp(op, "input") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_input(c, id, args);
+    } else if (strcmp(op, "input_seq") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_input_seq(c, id, args);
     } else {
         send_error(c, id, "unsupported", "unknown op");
     }

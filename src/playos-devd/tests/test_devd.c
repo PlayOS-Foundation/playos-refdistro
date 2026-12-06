@@ -81,6 +81,23 @@ test_upload_rules(void)
 }
 
 static void
+test_input_codes(void)
+{
+    CHECK(devd_pad_button_code("SOUTH") >= 0);
+    CHECK(devd_pad_button_code("DPAD_DOWN") >= 0);
+    CHECK(devd_pad_button_code("NOPE") < 0);
+    CHECK(devd_key_code("ENTER") >= 0);
+    CHECK(devd_key_code("A") >= 0);
+    CHECK(devd_key_code("NOPE") < 0);
+    int mn = 0, mx = 0;
+    CHECK(devd_pad_axis_code("LEFT_X", &mn, &mx) >= 0);
+    CHECK(mn == -32768 && mx == 32767);
+    CHECK(devd_pad_axis_code("LEFT_TRIGGER", &mn, &mx) >= 0);
+    CHECK(mn == 0 && mx == 255);
+    CHECK(devd_pad_axis_code("NOPE", &mn, &mx) < 0);
+}
+
+static void
 test_control_rules(void)
 {
     CHECK(devd_display_mode_valid("mirror"));
@@ -213,6 +230,7 @@ main(void)
     test_base64();
     test_sha();
     test_upload_rules();
+    test_input_codes();
     test_control_rules();
     test_update_paths();
     test_boot_state();

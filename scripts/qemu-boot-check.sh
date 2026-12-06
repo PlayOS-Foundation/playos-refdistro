@@ -172,6 +172,9 @@ if [[ "$PRODUCTION" == "1" ]]; then
         -no-reboot \
         > "$BOOT_LOG" 2>&1 &
 else
+    # Optional overlay: a cpio archive appended to the initramfs. The kernel unpacks
+    # concatenated archives in order, so this adds files to the guest's rootfs
+    # without rebuilding the image (Sprint 15, T7 uses it to deliver a game).
     timeout "$TIMEOUT" qemu-system-x86_64 \
         -m 512M \
         -machine q35,accel=kvm:tcg \
@@ -180,9 +183,6 @@ else
         -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
         -drive if=pflash,format=raw,file="$OVMF_VARS_TMP" \
         -kernel "$BZIMAGE" \
-        # Optional overlay: a cpio archive appended to the initramfs. The kernel unpacks
-        # concatenated archives in order, so this adds files to the guest's rootfs
-        # without rebuilding the image (Sprint 15, T7 uses it to deliver a game).
         -initrd "$INITRAMFS" \
         -drive if=none,id=data,format=raw,file="$DATA_DISK" \
         -device virtio-blk-pci,drive=data \

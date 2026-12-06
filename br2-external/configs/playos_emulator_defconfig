@@ -67,3 +67,10 @@ BR2_PACKAGE_PLAYOS_COMPOSITOR=y
 BR2_PACKAGE_PLAYOS_SHELL=y
 BR2_PACKAGE_PLAYOS_RAYLIB=y
 BR2_PACKAGE_PLAYOS_OVERLAY=y
+
+# ── Time zone database (Sprint 49, ADR-0019) ─────────────────────────────
+# The shell renders local time from an IANA zone id; without this the clock
+# silently falls back to UTC. "default" compiles every common zone (~2.1 MB).
+BR2_TARGET_TZ_INFO=y
+BR2_TARGET_TZ_ZONELIST="default"
+BR2_TARGET_LOCALTIME="Etc/UTC"

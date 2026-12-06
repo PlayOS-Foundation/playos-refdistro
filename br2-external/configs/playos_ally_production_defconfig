@@ -118,3 +118,10 @@ BR2_PACKAGE_ALSA_UTILS_AMIXER=y
 BR2_PACKAGE_HOST_DOSFSTOOLS=y
 BR2_PACKAGE_HOST_GENIMAGE=y
 BR2_PACKAGE_HOST_MTOOLS=y
+
+# ── Time zone database (Sprint 49, ADR-0019) ─────────────────────────────
+# The shell renders local time from an IANA zone id; without this the clock
+# silently falls back to UTC. "default" compiles every common zone (~2.1 MB).
+BR2_TARGET_TZ_INFO=y
+BR2_TARGET_TZ_ZONELIST="default"
+BR2_TARGET_LOCALTIME="Etc/UTC"

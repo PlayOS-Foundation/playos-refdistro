@@ -67,6 +67,9 @@ BR2_PACKAGE_PLAYOS_COMPOSITOR=y
 BR2_PACKAGE_PLAYOS_SHELL=y
 BR2_PACKAGE_PLAYOS_RAYLIB=y
 BR2_PACKAGE_PLAYOS_OVERLAY=y
+# playos-overlay links liblvgl for the OSK, so the package must be
+# selected or Buildroot rejects the dependency chain (found by CI, S23.2).
+BR2_PACKAGE_PLAYOS_LVGL=y
 
 # ── Time zone database (Sprint 49, ADR-0019) ─────────────────────────────
 # The shell renders local time from an IANA zone id; without this the clock

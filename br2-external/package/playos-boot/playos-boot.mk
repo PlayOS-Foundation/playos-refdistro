@@ -33,7 +33,7 @@ define PLAYOS_BOOT_BUILD_CMDS
 		-o $(@D)/playos-boot.so
 	$(TARGET_CROSS)objcopy \
 		-j .text -j .sdata -j .data -j .dynamic -j .dynsym \
-		-j .rel -j .rela -j .reloc \
+		-j .rel -j .rela -j .reloc -j .rodata -j .data.rel.ro \
 		--target=efi-app-x86_64 \
 		$(@D)/playos-boot.so $(@D)/playos-boot.efi
 endef

@@ -1389,7 +1389,8 @@ op_hello(client_t *c, int id, cJSON *args)
                            "config_set", "games", "games_launch", "games_terminate",
                            "slots", "slots_rollback", "input_attach",
                            "input_destroy", "input", "input_seq",
-                           "crashes", "perf", "screen_stream"};
+                           "crashes", "perf", "screen_stream",
+                           "time", "time_sync", "time_set"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
     cJSON_AddItemToObject(r, "capabilities", caps);
@@ -3693,6 +3694,75 @@ screen_stream_pump(client_t *c)
 
 /* ── request dispatch ──────────────────────────────────────────────── */
 
+/* ── Sprint 47: system time (ADR-0017) ──────────────────────────────
+ * Thin wrapper over init's TimeStatus/SyncClock/SetClock. The device clock is
+ * init's, and devd must not reimplement the contract. `set` takes
+ * args.epoch; `sync` forces a round and waits for the result. */
+static void
+op_time(client_t *c, int id, const char *action, cJSON *args)
+{
+    char body[160];
+    char *reply = NULL;
+    cJSON *root = NULL;
+    cJSON *o, *r;
+
+    if (action && strcmp(action, "sync") == 0) {
+        snprintf(body, sizeof(body), "{\"v\":1,\"type\":\"SyncClock\",\"force\":1}");
+    } else if (action && strcmp(action, "set") == 0) {
+        cJSON *a = cJSON_GetObjectItemCaseSensitive(args, "epoch");
+        if (!cJSON_IsNumber(a)) {
+            send_error(c, id, "bad_request", "epoch required");
+            return;
+        }
+        snprintf(body, sizeof(body),
+                 "{\"v\":1,\"type\":\"SetClock\",\"epoch\":%lld}",
+                 (long long)a->valuedouble);
+    } else {
+        snprintf(body, sizeof(body), "{\"v\":1,\"type\":\"TimeStatus\"}");
+    }
+
+    int fd = ctrl_open();
+    if (fd < 0) {
+        send_error(c, id, "internal", "control socket unavailable");
+        return;
+    }
+    if (ctrl_send(fd, body) != 0 || ctrl_recv(fd, &reply) <= 0) {
+        close(fd);
+        free(reply);
+        send_error(c, id, "internal", "control request failed");
+        return;
+    }
+    close(fd);
+
+    root = cJSON_Parse(reply);
+    free(reply);
+    if (!root) {
+        send_error(c, id, "internal", "bad control reply");
+        return;
+    }
+
+    o = response(id);
+    r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "synced", jbool(root, "synced", 0));
+    {
+        const char *src = jstr(root, "source");
+        cJSON_AddStringToObject(r, "source", src ? src : "none");
+    }
+    cJSON_AddNumberToObject(r, "at", (double)jint(root, "at", 0));
+    cJSON_AddNumberToObject(r, "last_sync", (double)jint(root, "last_sync", 0));
+    cJSON_AddNumberToObject(r, "offset_ms", (double)jint(root, "offset_ms", 0));
+    {
+        const char *reason = jstr(root, "reason");
+        if (reason)
+            cJSON_AddStringToObject(r, "reason", reason);
+        else
+            cJSON_AddNullToObject(r, "reason");
+    }
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+    cJSON_Delete(root);
+}
+
 static void
 process_line(client_t *c, char *line)
 {
@@ -3787,6 +3857,13 @@ process_line(client_t *c, char *line)
     } else if (strcmp(op, "screen_stream") == 0) {
         if (!args) { send_error(c, id, "bad_request", "missing args"); }
         else op_screen_stream(c, id, args);
+    } else if (strcmp(op, "time") == 0) {
+        op_time(c, id, NULL, args);
+    } else if (strcmp(op, "time_sync") == 0) {
+        op_time(c, id, "sync", args);
+    } else if (strcmp(op, "time_set") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_time(c, id, "set", args);
     } else {
         send_error(c, id, "unsupported", "unknown op");
     }

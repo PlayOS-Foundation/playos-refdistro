@@ -50,7 +50,10 @@ jobs:
             echo "PLAYOS_ALLY_HOST repository variable is not set" >&2
             exit 1
           fi
-          python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" doctor
+          mkdir -p .ci-ssh
+          ssh-keyscan -H "$PLAYOS_ALLY_HOST" 2>/dev/null > .ci-ssh/known_hosts
+          python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" \
+            --ssh-known-hosts .ci-ssh/known_hosts doctor
 
       - name: Run smoke suite
         working-directory: playos-tools/tools/playos-dev
@@ -58,6 +61,7 @@ jobs:
           PLAYOS_ALLY_HOST: ${{ vars.PLAYOS_ALLY_HOST }}
         run: |
           python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" \
+            --ssh-known-hosts .ci-ssh/known_hosts \
             test --suite smoke --report output/ci-report.json
 
       - name: Scan artifacts for secrets

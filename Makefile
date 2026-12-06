@@ -43,9 +43,12 @@ SCRIPTS_DIR := $(CURDIR)/scripts
 # build; Buildroot does NOT re-sync them when sources under src/ change. We
 # dirclean them before every build so edits to src/<component> are always
 # picked up (see playos-*.mk SITE_METHOD = local).
+# Every package with SITE_METHOD = local must be here, or Buildroot silently
+# re-installs a stale binary: playos-net was missing and shipped a build from
+# the morning through three image builds (S48).
 PLAYOS_LOCAL_PACKAGES := playos-init playos-runtime playos-compositor playos-shell \
 	playos-platform-api playos-raylib playos-overlay playos-installer playos-samples \
-	playos-devd
+	playos-devd playos-net playos-recovery playos-lvgl playos-boot
 
 # Source shared logging (if present)
 -include $(SCRIPTS_DIR)/lib/playos_log.mk

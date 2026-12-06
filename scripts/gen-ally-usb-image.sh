@@ -160,6 +160,13 @@ if [ -f "$INSTALL_KERNEL" ]; then
 else
     echo "==> WARN: $INSTALL_KERNEL missing - installed systems will use the live kernel" >&2
 fi
+MANAGER="$ALLY_OUTPUT/target/usr/lib/playos/bootx64.efi"
+if [ -f "$MANAGER" ]; then
+    sudo cp "$MANAGER" "$PAYLOAD_MOUNT/BOOTX64-MANAGER.EFI"
+    echo "==> Staged boot manager (BOOTX64-MANAGER.EFI, ADR-0016)"
+else
+    echo "==> WARN: $MANAGER missing - installer will have no boot manager" >&2
+fi
 echo "==> Staged install payload on playos-a ($FLAVOR rootfs + kernel)"
 
 sudo umount "$PAYLOAD_MOUNT"

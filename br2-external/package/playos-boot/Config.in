@@ -1,0 +1,10 @@
+config BR2_PACKAGE_PLAYOS_BOOT
+	bool "playos-boot (EFI boot manager, Sprint 46)"
+	depends on BR2_x86_64
+	select BR2_PACKAGE_GNU_EFI
+	help
+	  Minimal UEFI boot manager that selects EFI/playos/boot-{a,b}.efi
+	  using playos/boot-slot and falls back after three unproven boots.
+
+	  It is installed as EFI/BOOT/BOOTX64.EFI on installed systems and
+	  staged on the installer payload. Not used by the live USB boot path.

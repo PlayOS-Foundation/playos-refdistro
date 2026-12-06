@@ -64,6 +64,25 @@ copy_file(const char *src, const char *dst, char *err, size_t errlen)
     return 0;
 }
 
+static int
+write_text(const char *path, const char *text, char *err, size_t errlen)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        snprintf(err, errlen, "open %s: %s", path, strerror(errno));
+        return -1;
+    }
+    size_t len = strlen(text);
+    if (write(fd, text, len) != (ssize_t)len) {
+        snprintf(err, errlen, "write %s: %s", path, strerror(errno));
+        close(fd);
+        return -1;
+    }
+    fsync(fd);
+    close(fd);
+    return 0;
+}
+
 static void
 efibootmgr_best_effort(const char *device)
 {
@@ -113,25 +132,48 @@ playos_efi_write(const char *device, const char *payload_mount,
 
     (void)mkdir("/mnt/efi/EFI", 0755);
     (void)mkdir("/mnt/efi/EFI/BOOT", 0755);
+    (void)mkdir("/mnt/efi/EFI/playos", 0755);
+    (void)mkdir("/mnt/efi/playos", 0755);
 
     char src[512];
     char dst[512];
-    /* S14-P1: prefer the installed-path kernel, which declares
-     * playos.installed=1 on its command line so the installed system's boots
-     * need no boot-medium detection and no USB enumeration wait. Fall back to
-     * the live kernel for payloads staged by older tooling. */
+
+    /* Sprint 46 / ADR-0016: the installed ESP is a boot manager plus an A/B
+     * payload pair. The live ESP keeps its single-kernel layout. */
+    snprintf(src, sizeof(src), "%s/BOOTX64-MANAGER.EFI", payload_mount);
+    if (access(src, R_OK) != 0)
+        snprintf(src, sizeof(src), "/usr/lib/playos/bootx64.efi");
+    if (access(src, R_OK) != 0) {
+        snprintf(err, errlen, "boot manager not found");
+        (void)umount("/mnt/efi");
+        return -1;
+    }
+    snprintf(dst, sizeof(dst), "/mnt/efi/EFI/BOOT/BOOTX64.EFI");
+    if (copy_file(src, dst, err, errlen) != 0) {
+        (void)umount("/mnt/efi");
+        return -1;
+    }
+
+    /* The installed-path kernel becomes slot A. The live kernel (BOOTX64.EFI)
+     * is only a fallback for payloads staged by older tooling. */
     snprintf(src, sizeof(src), "%s/BOOTX64-INSTALL.EFI", payload_mount);
     if (access(src, R_OK) != 0)
         snprintf(src, sizeof(src), "%s/BOOTX64.EFI", payload_mount);
-    snprintf(dst, sizeof(dst), "/mnt/efi/EFI/BOOT/BOOTX64.EFI");
+    snprintf(dst, sizeof(dst), "/mnt/efi/EFI/playos/boot-a.efi");
+    if (copy_file(src, dst, err, errlen) != 0) {
+        (void)umount("/mnt/efi");
+        return -1;
+    }
 
-    int rc = copy_file(src, dst, err, errlen);
+    if (write_text("/mnt/efi/playos/boot-slot", "a\n", err, errlen) != 0 ||
+        write_text("/mnt/efi/playos/boot-attempts", "0\n", err, errlen) != 0 ||
+        write_text("/mnt/efi/playos/manager", "1\n", err, errlen) != 0) {
+        (void)umount("/mnt/efi");
+        return -1;
+    }
 
     sync();
     (void)umount("/mnt/efi");
-
-    if (rc != 0)
-        return -1;
 
     /* A removable-media boot entry may not be wanted here, but recording one
      * is harmless and helps UEFI implementations that do not scan the

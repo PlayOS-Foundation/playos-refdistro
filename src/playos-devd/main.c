@@ -1605,6 +1605,13 @@ op_status(client_t *c, int id)
         free_mb = (unsigned long)((sv.f_bavail * sv.f_frsize) / (1024 * 1024));
     cJSON_AddNumberToObject(r, "data_free_mb", free_mb);
 
+    /* Sprint 46 / ADR-0016: is this install managed by the boot manager, and
+     * which update format does init accept? */
+    int boot_slots = access("/EFI/playos/manager", F_OK) == 0 &&
+                     access("/EFI/EFI/playos/boot-a.efi", F_OK) == 0;
+    cJSON_AddBoolToObject(r, "boot_slots", boot_slots);
+    cJSON_AddNumberToObject(r, "update_boot", boot_slots ? 2 : 0);
+
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
 }

@@ -149,6 +149,13 @@ if [ -f "$IMAGES_DIR/bzImage.install" ]; then
     sudo cp "$IMAGES_DIR/bzImage.install" "$PAYLOAD_MOUNT/BOOTX64-INSTALL.EFI"
     echo "==> Staged installed-path kernel (BOOTX64-INSTALL.EFI)"
 fi
+MANAGER="$INTEL_OUTPUT/target/usr/lib/playos/bootx64.efi"
+if [ -f "$MANAGER" ]; then
+    sudo cp "$MANAGER" "$PAYLOAD_MOUNT/BOOTX64-MANAGER.EFI"
+    echo "==> Staged boot manager (BOOTX64-MANAGER.EFI, ADR-0016)"
+else
+    echo "==> WARN: $MANAGER missing - installer will have no boot manager" >&2
+fi
 echo "==> Staged install payload on playos-a ($FLAVOR rootfs + kernel)"
 
 sudo umount "$PAYLOAD_MOUNT"

@@ -3,7 +3,6 @@
 #include <efilib.h>
 
 EFI_STATUS
-EFIAPI
 efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
 {
     (void)image;

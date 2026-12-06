@@ -187,7 +187,6 @@ fail_no_slot(void)
 }
 
 EFI_STATUS
-EFIAPI
 efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
 {
     InitializeLib(image, systab);

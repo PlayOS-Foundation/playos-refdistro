@@ -16,7 +16,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/output/ally"
 STAGING="$OUT/staging"
 CROSS="$OUT/host/bin/x86_64-buildroot-linux-musl-"
-MANAGER="$OUT/target/usr/lib/playos/bootx64.efi"
+MANAGER="${MANAGER:-$OUT/target/usr/lib/playos/bootx64.efi}"
 
 OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
 OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
@@ -25,7 +25,8 @@ OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
 [[ -f "$OVMF_CODE" ]] || { echo "missing OVMF at $OVMF_CODE" >&2; exit 1; }
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+trap '[[ ${KEEP:-0} == 1 ]] || rm -rf "$WORK"' EXIT
+echo "work dir: $WORK"
 
 efi_build() {
     local name=$1 src=$2

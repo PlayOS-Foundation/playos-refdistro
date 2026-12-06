@@ -3750,7 +3750,13 @@ op_time(client_t *c, int id, const char *action, cJSON *args)
     }
     cJSON_AddNumberToObject(r, "at", (double)jint(root, "at", 0));
     cJSON_AddNumberToObject(r, "last_sync", (double)jint(root, "last_sync", 0));
-    cJSON_AddNumberToObject(r, "offset_ms", (double)jint(root, "offset_ms", 0));
+    {
+        /* May exceed 2^31 after a large correction (e.g. a dead firmware
+         * clock); cJSON holds it as a double, which is exact below 2^53. */
+        cJSON *off = cJSON_GetObjectItemCaseSensitive(root, "offset_ms");
+        cJSON_AddNumberToObject(r, "offset_ms",
+                                cJSON_IsNumber(off) ? off->valuedouble : 0);
+    }
     {
         const char *reason = jstr(root, "reason");
         if (reason)

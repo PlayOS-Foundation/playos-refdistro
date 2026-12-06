@@ -81,6 +81,30 @@ test_upload_rules(void)
 }
 
 static void
+test_control_rules(void)
+{
+    CHECK(devd_display_mode_valid("mirror"));
+    CHECK(devd_display_mode_valid("external"));
+    CHECK(!devd_display_mode_valid("extend"));
+
+    CHECK(devd_config_key_valid("theme"));
+    CHECK(devd_config_key_valid("hdmi_mode"));
+    CHECK(!devd_config_key_valid("favorites"));
+    CHECK(devd_config_value_valid("theme", "midnight"));
+    CHECK(!devd_config_value_valid("theme", "pink"));
+    CHECK(devd_config_value_valid("hdmi_mode", "external"));
+    CHECK(!devd_config_value_valid("hdmi_mode", "clone"));
+    CHECK(devd_config_value_valid("ui_sounds", "false"));
+    CHECK(!devd_config_value_valid("ui_sounds", "maybe"));
+
+    CHECK(devd_game_id_valid("local.galaga"));
+    CHECK(devd_game_id_valid("com.playos.sample-bullet-hell"));
+    CHECK(!devd_game_id_valid("../etc"));
+    CHECK(!devd_game_id_valid("a b"));
+    CHECK(!devd_game_id_valid(""));
+}
+
+static void
 test_update_paths(void)
 {
     CHECK(devd_update_path_valid("/data/updates/playos-0.3.0.playosb"));
@@ -105,8 +129,8 @@ test_boot_state(void)
     CHECK(f != NULL);
     if (f) {
         fputs("{\"v\":1,\"active_slot\":\"b\","
-              "\"slot_a\":{\"version\":\"0.2.0\",\"health\":\"good\"},"
-              "\"slot_b\":{\"version\":\"0.3.0\",\"health\":\"pending\"}}", f);
+              "\"slot_a\":{\"version\":\"0.2.0\",\"health\":\"good\",\"boot_count\":0},"
+              "\"slot_b\":{\"version\":\"0.3.0\",\"health\":\"pending\",\"boot_count\":1}}", f);
         fclose(f);
     }
     CHECK(devd_boot_state_read(path, &bs) == 0);
@@ -114,6 +138,8 @@ test_boot_state(void)
     CHECK(strcmp(bs.version[1], "0.3.0") == 0);
     CHECK(strcmp(bs.health[1], "pending") == 0);
     CHECK(strcmp(bs.health[0], "good") == 0);
+    CHECK(bs.boot_count[0] == 0);
+    CHECK(bs.boot_count[1] == 1);
     unlink(path);
     rmdir(dir);
 }
@@ -187,6 +213,7 @@ main(void)
     test_base64();
     test_sha();
     test_upload_rules();
+    test_control_rules();
     test_update_paths();
     test_boot_state();
     test_paths();

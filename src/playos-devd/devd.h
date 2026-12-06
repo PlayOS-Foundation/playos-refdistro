@@ -26,10 +26,17 @@ struct devd_boot_state {
     char active_slot;          /* 'a' or 'b' */
     char version[2][64];       /* [0]=slot a, [1]=slot b */
     char health[2][16];
+    int  boot_count[2];
 };
 
 int devd_update_path_valid(const char *path);
 int devd_boot_state_read(const char *path, struct devd_boot_state *out);
+
+/* Sprint 41: config/display value policy. */
+int devd_config_key_valid(const char *key);
+int devd_config_value_valid(const char *key, const char *value);
+int devd_display_mode_valid(const char *mode);
+int devd_game_id_valid(const char *id);
 
 /* Upload kind/cap policy (Sprint 31). */
 int    devd_upload_kind_valid(const char *kind);

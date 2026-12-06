@@ -13,6 +13,7 @@
 #include "third_party/cjson/cJSON.h"
 
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -97,6 +98,9 @@ typedef struct {
     off_t  stream_off;
     char   stream_partial[DEVD_MAX_LINE];
     size_t stream_partial_len;
+    char   stream_grep[128];
+    char   stream_level[8];
+    int    stream_since_boot;
     double keepalive_at;
 } client_t;
 
@@ -838,6 +842,56 @@ devd_update_path_valid(const char *path)
 }
 
 int
+devd_display_mode_valid(const char *mode)
+{
+    return mode && (strcmp(mode, "mirror") == 0 || strcmp(mode, "external") == 0);
+}
+
+int
+devd_config_key_valid(const char *key)
+{
+    return key && (strcmp(key, "theme") == 0 || strcmp(key, "accent") == 0 ||
+                   strcmp(key, "hdmi_mode") == 0 || strcmp(key, "status_bar") == 0 ||
+                   strcmp(key, "screenshot") == 0 || strcmp(key, "reduce_motion") == 0 ||
+                   strcmp(key, "ui_sounds") == 0);
+}
+
+int
+devd_config_value_valid(const char *key, const char *value)
+{
+    if (!devd_config_key_valid(key) || !value || !value[0])
+        return 0;
+    if (strcmp(key, "theme") == 0)
+        return !strcmp(value, "blue") || !strcmp(value, "dark") ||
+               !strcmp(value, "high-contrast") || !strcmp(value, "oled") ||
+               !strcmp(value, "midnight");
+    if (strcmp(key, "accent") == 0)
+        return !strcmp(value, "auto") || !strcmp(value, "blue") ||
+               !strcmp(value, "teal") || !strcmp(value, "amber") ||
+               !strcmp(value, "violet");
+    if (strcmp(key, "status_bar") == 0)
+        return !strcmp(value, "full") || !strcmp(value, "compact") ||
+               !strcmp(value, "off");
+    if (strcmp(key, "hdmi_mode") == 0)
+        return devd_display_mode_valid(value);
+    /* boolean keys */
+    return !strcmp(value, "true") || !strcmp(value, "false") ||
+           !strcmp(value, "1") || !strcmp(value, "0");
+}
+
+int
+devd_game_id_valid(const char *id)
+{
+    if (!id || !id[0] || strlen(id) >= 128)
+        return 0;
+    for (const char *p = id; *p; p++)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' || *p == '-'))
+            return 0;
+    return 1;
+}
+
+int
 devd_boot_state_read(const char *path, struct devd_boot_state *out)
 {
     char buf[8192];
@@ -862,10 +916,13 @@ devd_boot_state_read(const char *path, struct devd_boot_state *out)
         cJSON *slot = cJSON_GetObjectItemCaseSensitive(root, key);
         cJSON *ver = slot ? cJSON_GetObjectItemCaseSensitive(slot, "version") : NULL;
         cJSON *health = slot ? cJSON_GetObjectItemCaseSensitive(slot, "health") : NULL;
+        cJSON *count = slot ? cJSON_GetObjectItemCaseSensitive(slot, "boot_count") : NULL;
         if (cJSON_IsString(ver))
             snprintf(out->version[i], sizeof(out->version[i]), "%s", ver->valuestring);
         if (cJSON_IsString(health))
             snprintf(out->health[i], sizeof(out->health[i]), "%s", health->valuestring);
+        if (cJSON_IsNumber(count))
+            out->boot_count[i] = count->valueint;
     }
     cJSON_Delete(root);
     return (out->active_slot == 'a' || out->active_slot == 'b') ? 0 : -1;
@@ -1205,7 +1262,9 @@ op_hello(client_t *c, int id, cJSON *args)
     cJSON *caps = cJSON_CreateArray();
     const char *names[] = {"doctor", "status", "push", "hotswap", "rollback",
                            "screenshot", "download", "logs", "restart", "bench",
-                           "update", "reboot"};
+                           "update", "reboot", "display", "display_set", "config",
+                           "config_set", "games", "games_launch", "games_terminate",
+                           "slots", "slots_rollback"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
     cJSON_AddItemToObject(r, "capabilities", caps);
@@ -1768,6 +1827,67 @@ log_path_for(const char *source)
     return NULL;
 }
 
+static int
+log_line_matches(const client_t *c, const char *line)
+{
+    if (c->stream_grep[0] && !strstr(line, c->stream_grep))
+        return 0;
+    if (c->stream_level[0]) {
+        char tag[16];
+        snprintf(tag, sizeof(tag), "[%s]", c->stream_level);
+        if (!strstr(line, tag))
+            return 0;
+    }
+    return 1;
+}
+
+static const char *const k_boot_markers[] = {
+    "entering main loop",
+    "ready, socket=",
+    "IPC server listening",
+};
+
+static off_t
+since_boot_offset(const char *path, off_t size)
+{
+    if (size <= 0)
+        return 0;
+    off_t window = size > 262144 ? 262144 : size;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return size - window;
+    if (fseek(f, size - window, SEEK_SET) != 0) {
+        fclose(f);
+        return size - window;
+    }
+    char *data = malloc((size_t)window + 1);
+    if (!data) {
+        fclose(f);
+        return size - window;
+    }
+    size_t n = fread(data, 1, (size_t)window, f);
+    fclose(f);
+    data[n] = '\0';
+
+    char *last = NULL;
+    for (size_t i = 0; i < sizeof(k_boot_markers) / sizeof(k_boot_markers[0]); i++) {
+        char *p = data;
+        while ((p = strstr(p, k_boot_markers[i])) != NULL) {
+            if (!last || p > last)
+                last = p;
+            p++;
+        }
+    }
+    off_t base = size - window;
+    off_t off = base;
+    if (last) {
+        char *nl = strchr(last, '\n');
+        off = base + (nl ? (off_t)(nl + 1 - data) : (off_t)(last - data));
+    }
+    free(data);
+    return off;
+}
+
 static void
 op_logs(client_t *c, int id, cJSON *args)
 {
@@ -1783,6 +1903,19 @@ op_logs(client_t *c, int id, cJSON *args)
     if (lines < 0) lines = 0;
     if (lines > 1000) lines = 1000;
 
+    const char *grep = jstr(args, "grep");
+    const char *level = jstr(args, "level");
+    int since_boot = jbool(args, "since_boot", 0);
+    snprintf(c->stream_grep, sizeof(c->stream_grep), "%s", grep ? grep : "");
+    c->stream_level[0] = '\0';
+    if (level) {
+        size_t j = 0;
+        for (const char *p = level; *p && j + 1 < sizeof(c->stream_level); p++)
+            c->stream_level[j++] = (char)toupper((unsigned char)*p);
+        c->stream_level[j] = '\0';
+    }
+    c->stream_since_boot = since_boot;
+
     if (mode && strcmp(mode, "follow") == 0) {
         int fd = open(path, O_RDONLY);
         if (fd < 0) {
@@ -1790,6 +1923,8 @@ op_logs(client_t *c, int id, cJSON *args)
             return;
         }
         off_t off = lseek(fd, 0, SEEK_END);
+        if (since_boot)
+            off = since_boot_offset(path, off);
         snprintf(c->stream_id, sizeof(c->stream_id), "l-%u", ++g_stream_seq);
         snprintf(c->stream_path, sizeof(c->stream_path), "%s", path);
         c->stream_fd = fd;
@@ -1818,13 +1953,30 @@ op_logs(client_t *c, int id, cJSON *args)
     fclose(f);
     if (data) data[got] = '\0';
 
+    char *boot_start = data;
+    if (since_boot && data) {
+        char *last = NULL;
+        for (size_t i = 0; i < sizeof(k_boot_markers) / sizeof(k_boot_markers[0]); i++) {
+            char *q = data;
+            while ((q = strstr(q, k_boot_markers[i])) != NULL) {
+                if (!last || q > last)
+                    last = q;
+                q++;
+            }
+        }
+        if (last) {
+            char *nl = strchr(last, '\n');
+            boot_start = nl ? nl + 1 : last;
+        }
+    }
+
     char *lines_arr[1024];
     int count = 0;
-    char *p = data;
+    char *p = boot_start;
     while (p && *p && count < 1024) {
         char *nl = strchr(p, '\n');
         if (nl) *nl = '\0';
-        if (*p) lines_arr[count++] = p;
+        if (*p && log_line_matches(c, p)) lines_arr[count++] = p;
         if (!nl) break;
         p = nl + 1;
     }
@@ -1880,14 +2032,16 @@ stream_pump(client_t *c)
         for (ssize_t i = 0; i < n; i++) {
             char ch = buf[i];
             if (ch == '\n') {
-                cJSON *ev = cJSON_CreateObject();
-                cJSON *d = cJSON_CreateObject();
-                cJSON_AddNumberToObject(ev, "v", 1);
-                cJSON_AddStringToObject(ev, "event", "log");
-                cJSON_AddStringToObject(d, "stream_id", c->stream_id);
-                cJSON_AddStringToObject(d, "line", c->stream_partial);
-                cJSON_AddItemToObject(ev, "data", d);
-                send_json(c, ev);
+                if (log_line_matches(c, c->stream_partial)) {
+                    cJSON *ev = cJSON_CreateObject();
+                    cJSON *d = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(ev, "v", 1);
+                    cJSON_AddStringToObject(ev, "event", "log");
+                    cJSON_AddStringToObject(d, "stream_id", c->stream_id);
+                    cJSON_AddStringToObject(d, "line", c->stream_partial);
+                    cJSON_AddItemToObject(ev, "data", d);
+                    send_json(c, ev);
+                }
                 c->stream_partial_len = 0;
             } else if (c->stream_partial_len + 1 < sizeof(c->stream_partial)) {
                 c->stream_partial[c->stream_partial_len++] = ch;
@@ -1975,6 +2129,462 @@ op_bench(client_t *c, int id, cJSON *args)
     send_json(c, o);
 }
 
+/* ── Sprint 41: device control ops ─────────────────────────────────── */
+
+#define SETTINGS_PATH "/data/config/settings.json"
+#define HDMI_MODE_PATH "/data/config/hdmi-mode"
+
+static int
+write_policy_mode(const char *mode)
+{
+    char tmp[] = "/data/config/hdmi-mode.tmp";
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    int ok = fprintf(f, "%s\n", mode) > 0;
+    fflush(f);
+    fsync(fileno(f));
+    ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, HDMI_MODE_PATH) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+static void
+read_policy_mode(char *out, size_t outsz)
+{
+    snprintf(out, outsz, "mirror");
+    FILE *f = fopen(HDMI_MODE_PATH, "r");
+    if (!f)
+        return;
+    char buf[32] = {0};
+    if (fgets(buf, sizeof(buf), f)) {
+        buf[strcspn(buf, "\r\n")] = '\0';
+        if (devd_display_mode_valid(buf))
+            snprintf(out, outsz, "%s", buf);
+    }
+    fclose(f);
+}
+
+static int
+ctrl_exchange(const char *body, char *reply, size_t replysz,
+              char *err, size_t errsz)
+{
+    int fd = ctrl_open();
+    if (fd < 0) {
+        snprintf(err, errsz, "control socket unavailable");
+        return -1;
+    }
+    if (ctrl_send(fd, body) != 0) {
+        close(fd);
+        snprintf(err, errsz, "control send failed");
+        return -1;
+    }
+    char *r = NULL;
+    int n = ctrl_recv(fd, &r);
+    close(fd);
+    if (n <= 0) {
+        snprintf(err, errsz, "control %s", n == 0 ? "closed" : "recv failed");
+        return -1;
+    }
+    snprintf(reply, replysz, "%s", r);
+    free(r);
+    return 0;
+}
+
+static cJSON *
+settings_parse(void)
+{
+    FILE *f = fopen(SETTINGS_PATH, "rb");
+    if (!f)
+        return NULL;
+    char buf[16384];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    return cJSON_Parse(buf);
+}
+
+static int
+settings_write(cJSON *root)
+{
+    char *txt = cJSON_PrintUnformatted(root);
+    if (!txt)
+        return -1;
+    char tmp[] = "/data/config/settings.json.tmp";
+    FILE *f = fopen(tmp, "w");
+    if (!f) {
+        free(txt);
+        return -1;
+    }
+    size_t len = strlen(txt);
+    int ok = fwrite(txt, 1, len, f) == len;
+    fflush(f);
+    fsync(fileno(f));
+    ok = (fclose(f) == 0) && ok;
+    free(txt);
+    if (!ok || rename(tmp, SETTINGS_PATH) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+static int
+cmdline_contains(const char *needle)
+{
+    DIR *d = opendir("/proc");
+    struct dirent *e;
+    if (!d)
+        return 0;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9')
+            continue;
+        char path[300], cmd[1024];
+        snprintf(path, sizeof(path), "/proc/%s/cmdline", e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            continue;
+        size_t n = fread(cmd, 1, sizeof(cmd) - 1, f);
+        fclose(f);
+        if (n == 0)
+            continue;
+        cmd[n] = '\0';
+        for (size_t i = 0; i < n; i++)
+            if (cmd[i] == '\0')
+                cmd[i] = ' ';
+        if (strstr(cmd, needle)) {
+            closedir(d);
+            return 1;
+        }
+    }
+    closedir(d);
+    return 0;
+}
+
+static void
+op_display(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON *arr = cJSON_CreateArray();
+    DIR *d = opendir("/sys/class/drm");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (strncmp(e->d_name, "card0-", 6) != 0 ||
+                strstr(e->d_name, "Writeback"))
+                continue;
+            const char *name = e->d_name + 6;
+            char path[300], status[32] = "unknown";
+            snprintf(path, sizeof(path), "/sys/class/drm/%s/status", e->d_name);
+            FILE *f = fopen(path, "r");
+            if (f) {
+                if (fgets(status, sizeof(status), f))
+                    status[strcspn(status, "\r\n")] = '\0';
+                fclose(f);
+            }
+            cJSON *item = cJSON_CreateObject();
+            cJSON_AddStringToObject(item, "name", name);
+            cJSON_AddStringToObject(item, "status", status);
+            cJSON_AddBoolToObject(item, "internal", strncmp(name, "eDP", 3) == 0);
+            cJSON_AddItemToArray(arr, item);
+        }
+        closedir(d);
+    }
+    cJSON_AddItemToObject(r, "outputs", arr);
+    char mode[16];
+    read_policy_mode(mode, sizeof(mode));
+    cJSON_AddStringToObject(r, "mode", mode);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_display_set(client_t *c, int id, cJSON *args)
+{
+    const char *mode = jstr(args, "mode");
+    if (!devd_display_mode_valid(mode)) {
+        send_error(c, id, "bad_request", "mode must be mirror or external");
+        return;
+    }
+    if (write_policy_mode(mode) != 0) {
+        send_error(c, id, "internal", "cannot write hdmi-mode");
+        return;
+    }
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "mode", mode);
+    cJSON_AddBoolToObject(r, "restart_required", 0);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_config(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    cJSON *root = settings_parse();
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    if (root) {
+        const char *keys[] = { "theme", "accent", "hdmi_mode", "status_bar",
+                               "screenshot", "reduce_motion", "ui_sounds" };
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+            cJSON *v = cJSON_GetObjectItemCaseSensitive(root, keys[i]);
+            if (v)
+                cJSON_AddItemToObject(r, keys[i], cJSON_Duplicate(v, 1));
+        }
+        cJSON_Delete(root);
+    }
+    char mode[16];
+    read_policy_mode(mode, sizeof(mode));
+    if (!cJSON_GetObjectItemCaseSensitive(r, "hdmi_mode"))
+        cJSON_AddStringToObject(r, "hdmi_mode", mode);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_config_set(client_t *c, int id, cJSON *args)
+{
+    const char *key = jstr(args, "key");
+    const char *value = jstr(args, "value");
+    if (!devd_config_value_valid(key, value)) {
+        send_error(c, id, "bad_request", "unknown key or invalid value");
+        return;
+    }
+
+    cJSON *root = settings_parse();
+    int created = 0;
+    if (!root) {
+        root = cJSON_CreateObject();
+        cJSON_AddNumberToObject(root, "v", 1);
+        created = 1;
+    }
+    cJSON *v = NULL;
+    if (strcmp(key, "screenshot") == 0 || strcmp(key, "reduce_motion") == 0 ||
+        strcmp(key, "ui_sounds") == 0)
+        v = cJSON_CreateBool(strcmp(value, "true") == 0 || strcmp(value, "1") == 0);
+    else
+        v = cJSON_CreateString(value);
+
+    if (!v) {
+        cJSON_Delete(root);
+        send_error(c, id, "internal", "out of memory");
+        return;
+    }
+    if (cJSON_GetObjectItemCaseSensitive(root, key))
+        cJSON_ReplaceItemInObjectCaseSensitive(root, key, v);
+    else
+        cJSON_AddItemToObject(root, key, v);
+
+    if (settings_write(root) != 0) {
+        cJSON_Delete(root);
+        send_error(c, id, "internal", "cannot write settings");
+        return;
+    }
+    cJSON_Delete(root);
+
+    int live = strcmp(key, "hdmi_mode") == 0;
+    if (live && write_policy_mode(value) != 0) {
+        send_error(c, id, "internal", "cannot write hdmi-mode");
+        return;
+    }
+
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "key", key);
+    cJSON_AddStringToObject(r, "value", value);
+    cJSON_AddBoolToObject(r, "restart_required", !live);
+    cJSON_AddBoolToObject(r, "created_store", created);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_games(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON *arr = cJSON_CreateArray();
+    DIR *d = opendir("/data/games");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (e->d_name[0] == '.')
+                continue;
+            char path[512];
+            snprintf(path, sizeof(path), "/data/games/%s/manifest.json", e->d_name);
+            FILE *f = fopen(path, "rb");
+            if (!f)
+                continue;
+            char buf[8192];
+            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            buf[n] = '\0';
+            cJSON *m = cJSON_Parse(buf);
+            if (!m)
+                continue;
+            const char *gid = jstr(m, "id");
+            const char *name = jstr(m, "name");
+            const char *ver = jstr(m, "version");
+            if (gid && devd_game_id_valid(gid)) {
+                cJSON *item = cJSON_CreateObject();
+                char needle[300];
+                snprintf(needle, sizeof(needle), "/data/games/%s/", gid);
+                cJSON_AddStringToObject(item, "id", gid);
+                cJSON_AddStringToObject(item, "name", name ? name : gid);
+                cJSON_AddStringToObject(item, "version", ver ? ver : "");
+                cJSON_AddBoolToObject(item, "running", cmdline_contains(needle));
+                cJSON_AddItemToArray(arr, item);
+            }
+            cJSON_Delete(m);
+        }
+        closedir(d);
+    }
+    cJSON_AddItemToObject(r, "games", arr);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_games_launch(client_t *c, int id, cJSON *args)
+{
+    const char *gid = jstr(args, "id");
+    if (!devd_game_id_valid(gid)) {
+        send_error(c, id, "bad_request", "invalid game id");
+        return;
+    }
+    char manifest[512];
+    snprintf(manifest, sizeof(manifest), "/data/games/%s/manifest.json", gid);
+    if (access(manifest, R_OK) != 0) {
+        send_error(c, id, "not_found", "manifest not found");
+        return;
+    }
+
+    cJSON *msg = cJSON_CreateObject();
+    cJSON_AddNumberToObject(msg, "v", 1);
+    cJSON_AddStringToObject(msg, "type", "LaunchGame");
+    cJSON_AddStringToObject(msg, "game_id", gid);
+    cJSON_AddStringToObject(msg, "manifest_path", manifest);
+    char *body = cJSON_PrintUnformatted(msg);
+    cJSON_Delete(msg);
+    if (!body) {
+        send_error(c, id, "internal", "out of memory");
+        return;
+    }
+
+    char reply[4096], err[128];
+    int rc = ctrl_exchange(body, reply, sizeof(reply), err, sizeof(err));
+    free(body);
+    if (rc != 0) {
+        send_error(c, id, "internal", err);
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(reply);
+    const char *type = root ? jstr(root, "type") : NULL;
+    if (type && strcmp(type, "LaunchGameAck") == 0) {
+        cJSON *o = response(id);
+        cJSON *r = cJSON_CreateObject();
+        cJSON *gidv = cJSON_GetObjectItemCaseSensitive(root, "game_id");
+        cJSON *pidv = cJSON_GetObjectItemCaseSensitive(root, "pid");
+        cJSON_AddBoolToObject(r, "launched", 1);
+        if (gidv && cJSON_IsString(gidv))
+            cJSON_AddStringToObject(r, "game_id", gidv->valuestring);
+        if (pidv && cJSON_IsNumber(pidv))
+            cJSON_AddNumberToObject(r, "pid", pidv->valuedouble);
+        cJSON_AddItemToObject(o, "result", r);
+        send_json(c, o);
+    } else {
+        const char *reason = root ? jstr(root, "reason") : NULL;
+        const char *code = reason && strcmp(reason, "game already running") == 0
+            ? "game_running" : "launch_failed";
+        send_error(c, id, code, reason ? reason : "launch failed");
+    }
+    cJSON_Delete(root);
+}
+
+static void
+op_games_terminate(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    const char *body = "{\"v\":1,\"type\":\"TerminateGame\"}";
+    char reply[4096], err[128];
+    if (ctrl_exchange(body, reply, sizeof(reply), err, sizeof(err)) != 0) {
+        if (strstr(err, "control closed"))
+            send_error(c, id, "not_running", "no game running");
+        else
+            send_error(c, id, "internal", err);
+        return;
+    }
+    cJSON *root = cJSON_Parse(reply);
+    const char *type = root ? jstr(root, "type") : NULL;
+    int ok = type && strcmp(type, "TerminateGameAck") == 0;
+    cJSON_Delete(root);
+    if (!ok) {
+        send_error(c, id, "internal", "no terminate ack");
+        return;
+    }
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "terminated", 1);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_slots(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    struct devd_boot_state bs;
+    if (devd_boot_state_read(PLAYOS_BOOT_JSON, &bs) != 0) {
+        send_error(c, id, "not_found", "boot.json unreadable");
+        return;
+    }
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    char active[2] = { bs.active_slot, '\0' };
+    cJSON_AddStringToObject(r, "active_slot", active);
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; i < 2; i++) {
+        cJSON *item = cJSON_CreateObject();
+        cJSON_AddStringToObject(item, "slot", i == 0 ? "a" : "b");
+        cJSON_AddStringToObject(item, "version", bs.version[i]);
+        cJSON_AddStringToObject(item, "health", bs.health[i]);
+        cJSON_AddNumberToObject(item, "boot_count", bs.boot_count[i]);
+        cJSON_AddItemToArray(arr, item);
+    }
+    cJSON_AddItemToObject(r, "slots", arr);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+op_slots_rollback(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    int fd = ctrl_open();
+    if (fd < 0) {
+        send_error(c, id, "internal", "control socket unavailable");
+        return;
+    }
+    const char *body = "{\"v\":1,\"type\":\"RollbackSlot\"}";
+    (void)ctrl_send(fd, body);
+    close(fd);   /* init writes the ESP and reboots; the reply may never arrive */
+    log_line("slots rollback requested");
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "rollback", "rebooting");
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
 /* ── request dispatch ──────────────────────────────────────────────── */
 
 static void
@@ -2035,6 +2645,25 @@ process_line(client_t *c, char *line)
         else op_update(c, id, args);
     } else if (strcmp(op, "reboot") == 0) {
         op_reboot(c, id, args);
+    } else if (strcmp(op, "display") == 0) {
+        op_display(c, id, args);
+    } else if (strcmp(op, "display_set") == 0) {
+        op_display_set(c, id, args);
+    } else if (strcmp(op, "config") == 0) {
+        op_config(c, id, args);
+    } else if (strcmp(op, "config_set") == 0) {
+        op_config_set(c, id, args);
+    } else if (strcmp(op, "games") == 0) {
+        op_games(c, id, args);
+    } else if (strcmp(op, "games_launch") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_games_launch(c, id, args);
+    } else if (strcmp(op, "games_terminate") == 0) {
+        op_games_terminate(c, id, args);
+    } else if (strcmp(op, "slots") == 0) {
+        op_slots(c, id, args);
+    } else if (strcmp(op, "slots_rollback") == 0) {
+        op_slots_rollback(c, id, args);
     } else {
         send_error(c, id, "unsupported", "unknown op");
     }

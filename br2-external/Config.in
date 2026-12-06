@@ -1,3 +1,13 @@
+config BR2_TARGET_PLAYOS_CHANNEL
+	string "PlayOS release channel (dev or prod)"
+	default "dev"
+	help
+	  Baked into /etc/playos/build-info as PLAYOS_CHANNEL. An update manifest
+	  whose channel differs is refused by the device, so a dev image cannot be
+	  talked into installing a production build (or the reverse).
+
+	  Set to "prod" in the production defconfigs; everything else keeps "dev".
+
 menu "PlayOS packages"
     source "$BR2_EXTERNAL_PlayOS_PATH/package/playos-init/Config.in"
     source "$BR2_EXTERNAL_PlayOS_PATH/package/playos-platform-api/Config.in"

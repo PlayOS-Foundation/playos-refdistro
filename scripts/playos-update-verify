@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""playos-update-verify — check a release the way a device would (S23.2)
+
+Verifies, independently of the C code:
+
+  1. the manifest's detached Ed25519 signature over its exact bytes,
+  2. the bundle's size and SHA-256 against the manifest,
+  3. the bundle's own v3 signature over its header,
+  4. every payload's SHA-256 against the signed header.
+
+Usage:
+  playos-update-verify --manifest M --sig S --bundle B [--pubkey P]
+
+Exit status 0 when everything checks out, 1 otherwise, with one line per check.
+"""
+
+import argparse
+import hashlib
+import json
+import struct
+import sys
+from pathlib import Path
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+
+def fail(msg):
+    print(f"FAIL {msg}")
+    return 1
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--sig", required=True)
+    ap.add_argument("--bundle", required=True)
+    ap.add_argument("--pubkey", default=None,
+                    help="32-byte raw public key (default: keys/dev/update-key.pub)")
+    args = ap.parse_args()
+
+    here = Path(__file__).resolve().parent
+    pub_path = Path(args.pubkey) if args.pubkey else here.parent / "keys/dev/update-key.pub"
+    try:
+        pub = Ed25519PublicKey.from_public_bytes(pub_path.read_bytes())
+    except Exception as exc:                       # noqa: BLE001 - report and exit
+        return fail(f"cannot read public key {pub_path}: {exc}")
+
+    manifest_bytes = Path(args.manifest).read_bytes()
+    sig = Path(args.sig).read_bytes()
+    if len(sig) != 64:
+        return fail(f"manifest signature is {len(sig)} bytes, expected 64")
+    try:
+        pub.verify(sig, manifest_bytes)
+    except InvalidSignature:
+        return fail("manifest signature")
+    print("ok   manifest signature")
+
+    manifest = json.loads(manifest_bytes)
+    for key in ("manifest_version", "channel", "version", "bundle_url",
+                "bundle_size", "bundle_sha256"):
+        if key not in manifest:
+            return fail(f"manifest missing '{key}'")
+    if manifest["channel"] not in ("dev", "prod"):
+        return fail(f"manifest channel '{manifest['channel']}' is not dev/prod")
+    print(f"ok   manifest {manifest['version']} channel={manifest['channel']}")
+
+    bundle = Path(args.bundle)
+    data = bundle.read_bytes()
+    if len(data) != manifest["bundle_size"]:
+        return fail(f"bundle size {len(data)} != manifest {manifest['bundle_size']}")
+    print("ok   bundle size")
+
+    sha = hashlib.sha256(data).hexdigest()
+    if sha != manifest["bundle_sha256"]:
+        return fail(f"bundle sha256 {sha} != manifest {manifest['bundle_sha256']}")
+    print("ok   bundle sha256")
+
+    if data[:4] != b"PBS1":
+        return fail("bundle magic")
+    (header_len,) = struct.unpack("<I", data[4:8])
+    if header_len == 0 or 8 + header_len > len(data):
+        return fail("bundle header length")
+    header = data[8:8 + header_len]
+    try:
+        info = json.loads(header)
+    except json.JSONDecodeError as exc:
+        return fail(f"bundle header is not JSON: {exc}")
+
+    if info.get("format") != "playosb-3":
+        return fail(f"bundle format '{info.get('format')}' is not playosb-3")
+    if info.get("sig_alg") != "ed25519":
+        return fail(f"bundle sig_alg '{info.get('sig_alg')}' is not ed25519")
+    # Compare normalised: a bundle built before the writer stripped the leading
+    # v should not fail a release that is otherwise correct.
+    if str(info.get("version", "")).lstrip("v") != manifest["version"]:
+        return fail(f"bundle version '{info.get('version')}' != manifest "
+                    f"'{manifest['version']}'")
+    print(f"ok   bundle header {info['format']} {info['version']}")
+
+    payloads = info.get("payloads") or []
+    kinds = [p.get("kind") for p in payloads]
+    if kinds != ["rootfs", "boot"]:
+        return fail(f"payload order {kinds} is not [rootfs, boot]")
+
+    base = 8 + header_len
+    total = sum(int(p["size"]) for p in payloads)
+    prefix_len = base + total
+    expected_len = prefix_len + 4 + 64
+    if len(data) != expected_len:
+        return fail(f"bundle is {len(data)} bytes, layout says {expected_len}")
+
+    (sig_len,) = struct.unpack("<I", data[prefix_len:prefix_len + 4])
+    if sig_len != 64:
+        return fail(f"bundle sig_len {sig_len} != 64")
+    bundle_sig = data[prefix_len + 4:prefix_len + 4 + 64]
+    try:
+        pub.verify(bundle_sig, header)
+    except InvalidSignature:
+        return fail("bundle header signature")
+    print("ok   bundle header signature")
+
+    offset = base
+    for p in payloads:
+        size = int(p["size"])
+        digest = hashlib.sha256(data[offset:offset + size]).hexdigest()
+        if digest != p["sha256"]:
+            return fail(f"payload {p['kind']} sha256")
+        offset += size
+    print("ok   payload hashes")
+
+    print("VERIFIED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

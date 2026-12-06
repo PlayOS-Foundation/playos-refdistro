@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'v*'
+  # A manual run is always a dry run: it builds and verifies every release
+  # artifact, uploads them as workflow artifacts, and publishes nothing. Use it
+  # to exercise this workflow without cutting a tag (Sprint 23.2).
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -47,6 +51,9 @@ jobs:
             ${{ runner.os }}-host-ally-production-
 
       - name: Build production ROG Ally USB image
+        env:
+          # Lands in /etc/playos/build-info as PLAYOS_VERSION (Sprint 23.2).
+          PLAYOS_RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           make ally-prod-usb-image
 
@@ -89,12 +96,40 @@ jobs:
             output/ally-production/images/bzImage \
             output/release/BOOTX64.EFI.signed
 
-      - name: Build update bundle (.playosb)
+      - name: Build update bundle (.playosb, v3 with both payloads)
         run: |
+          BUNDLE="output/release/playos-${{ github.ref_name }}-rog-ally-update.playosb"
           bash scripts/create-update-bundle.sh \
             output/ally-production/images/rootfs.squashfs \
             "${{ github.ref_name }}" \
-            "output/release/playos-${{ github.ref_name }}-rog-ally-update.playosb"
+            "$BUNDLE" \
+            output/ally-production/images/bzImage.install
+
+          # A v1/v2 artifact must never be published as an internet update.
+          if ! grep -aq '"format":"playosb-3"' "$BUNDLE"; then
+            echo "::error::$BUNDLE is not playosb-3"
+            exit 1
+          fi
+          if ! grep -aq '"sig_alg":"ed25519"' "$BUNDLE"; then
+            echo "::error::$BUNDLE is not Ed25519-signed"
+            exit 1
+          fi
+
+      - name: Write and sign the update manifest
+        run: |
+          BUNDLE="output/release/playos-${{ github.ref_name }}-rog-ally-update.playosb"
+          URL="https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/playos-${{ github.ref_name }}-rog-ally-update.playosb"
+          bash scripts/write-update-manifest.sh \
+            "$BUNDLE" "${{ github.ref_name }}" prod "$URL" \
+            output/release/playos-update.json
+          bash scripts/sign-update-manifest.sh output/release/playos-update.json
+
+      - name: Verify the release the way a device will
+        run: |
+          bash scripts/playos-update-verify \
+            --manifest output/release/playos-update.json \
+            --sig output/release/playos-update.json.sig \
+            --bundle "output/release/playos-${{ github.ref_name }}-rog-ally-update.playosb"
 
       - name: Build SDK headers tarball
         run: |
@@ -115,7 +150,16 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Upload dry-run artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playos-release-dry-run
+          path: output/release/*
+          retention-days: 7
+
       - name: Create GitHub Release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -124,7 +168,8 @@ jobs:
             PlayOS ${{ github.ref_name }} release artifacts.
 
             - `playos-<tag>-rog-ally-installer.img.xz` — ROG Ally installer/live USB image (production, no debug tools)
-            - `playos-<tag>-rog-ally-update.playosb` — signed A/B update bundle
+            - `playos-<tag>-rog-ally-update.playosb` — signed A/B update bundle (`playosb-3`)
+            - `playos-update.json` + `playos-update.json.sig` — signed manifest the device fetches
             - `playos-<tag>-sdk-headers.tar.gz` — SDK public headers
             - `BOOTX64.EFI.signed` — dev-signed EFI artifact
             - `SHA256SUMS.txt` — checksums

@@ -73,6 +73,10 @@ if [[ -z "$VERSION" ]]; then
     usage
     exit 1
 fi
+# The header carries the normalised version (no leading v), matching the
+# manifest and what 23.3 compares; the tag stays a tag in filenames.
+VERSION="${VERSION#v}"
+
 if [[ -z "$OUTPUT" ]]; then
     echo "ERROR: Missing <output.playosb> argument." >&2
     usage

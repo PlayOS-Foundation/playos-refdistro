@@ -17,7 +17,7 @@ BR2_x86_64_haswell=y
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
 BR2_ROOTFS_DEVICE_TABLE=""
 BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_PlayOS_PATH)/board/ally/users-table.txt"
-BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_PlayOS_PATH)/board/ally/post-build.sh"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_PlayOS_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_PlayOS_PATH)/board/ally/post-build.sh"
 # PID 1 is playos-init (/init), so no BusyBox/systemd/sysv init system.
 BR2_INIT_NONE=y
 # No shell in production (playos-init and components are native binaries).
@@ -125,3 +125,6 @@ BR2_PACKAGE_HOST_MTOOLS=y
 BR2_TARGET_TZ_INFO=y
 BR2_TARGET_TZ_ZONELIST="default"
 BR2_TARGET_LOCALTIME="Etc/UTC"
+
+# Sprint 23.2: release channel baked into /etc/playos/build-info
+BR2_TARGET_PLAYOS_CHANNEL="prod"

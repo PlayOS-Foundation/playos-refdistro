@@ -206,17 +206,27 @@ auto_connect_step(net_state *st)
     }
 
     /* Never stack attempts. wpa_status() reports exactly connected /
-     * connecting / disconnected, so anything but idle means "wait". */
+     * connecting / disconnected, so anything but idle means "wait".
+     *
+     * Log the decision, throttled: a silent skip here is indistinguishable
+     * from "the daemon never tried", which is what made the first diagnosis
+     * take a whole session (S48). */
     if (wpa_status(st->wpa, state, sizeof(state), cur_ssid, sizeof(cur_ssid),
                    ip, sizeof(ip), NULL) == 0 &&
         strcmp(state, "disconnected") != 0) {
+        static long long last_note;
+        if (now - last_note > 15000) {
+            last_note = now;
+            net_log("INFO", "auto-connect waiting (radio is '%s')", state);
+        }
         st->auto_next_ms = now + AUTO_RETRY_MS;
         return;
     }
 
     if (profiles_load_last(st->profiles_dir, ssid, sizeof(ssid), sec,
                            sizeof(sec), psk, sizeof(psk)) != 0) {
-        st->auto_pending = 0;   /* nothing saved */
+        net_log("INFO", "no saved network to auto-connect");
+        st->auto_pending = 0;
         return;
     }
 

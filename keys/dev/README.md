@@ -10,6 +10,13 @@ HSM-backed key and is explicitly post-MVP (see
 | `efi-signing-cert.pem` | Self-signed certificate matching the key; enroll with `mokutil`/firmware to trust dev-signed `BOOTX64.EFI` | no |
 | `manifest-key.pub`     | Ed25519 public key embedded in `playos-init` (`src/security/game_key.h`) for warn-only manifest verification | no |
 | `manifest-key.sec`     | Ed25519 seed (hex) used by `scripts/sign-manifest.sh` | yes — dev only |
+| `update-key.pub`       | Ed25519 public key embedded in `playos-init` (`include/playos-init/update_key.h`) for `playosb-3` bundle verification (S23.1) | no |
+| `update-key.sec`       | Ed25519 seed (hex) used by `create-update-bundle.sh` to sign the v3 bundle header | yes — dev only |
+
+The **update key is separate from the manifest key on purpose**: a compromise of game-manifest
+signing must not be able to sign an OS image (Sprint 23, decision 2). Generate it with
+`scripts/gen-update-key.sh` (it refuses to overwrite) and then
+`scripts/embed-update-key.sh` to refresh the public half compiled into init.
 
 Regenerate (dev keys only):
 

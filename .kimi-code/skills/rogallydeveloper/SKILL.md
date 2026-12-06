@@ -1,8 +1,8 @@
 ---
 name: rogallydeveloper
-description: ROG Ally on-device dev loop — SSH, network triage, hot-swap a new shell/assets without reflashing, read logs, roll back
+description: ROG Ally on-device dev loop — SSH, network triage, hot-swap a new shell/assets without reflashing, deploy SDK-built games, read logs, roll back
 type: prompt
-whenToUse: When asked to SSH to the Ally, run a new shell on device, hot-swap without burning USB, debug why the Ally is unreachable, or verify a UI change on hardware
+whenToUse: When asked to SSH to the Ally, run a new shell or an SDK-built game on device, hot-swap without burning USB, debug why the Ally is unreachable, or verify a UI/game change on hardware
 arguments:
   - target
 ---
@@ -16,6 +16,9 @@ cd /home/nikmes/playos/playos-refdistro
 
 A shell-only change **does not need a new USB image**. Rebuild the target shell, stream it
 to `/data`, bind-mount it over the read-only rootfs, and let `playos-init` restart the shell.
+
+For a game or sample built with the PlayOS SDK rather than the shell, use the recipe at the
+end of this file.
 
 ## What is already on a dev image
 
@@ -318,6 +321,96 @@ ssh root@$target '
 The bind mounts last until reboot; after a reboot the image's original shell returns. To make
 the change permanent, flash the rebuilt image (`ally-images` skill). Burn USB only for
 kernel/initramfs/defconfig/partition changes, dependency changes, or release validation.
+
+## Recipe: run an SDK-built game or sample on the Ally
+
+Use this when the thing you changed is a **game**, not the shell: any sample under
+`playos-samples/` or a third-party game built with the PlayOS SDK. No USB image is needed —
+install the payload under `/data/games/<id>/` and let `playos-init` launch it through the
+normal sandbox. The directory name must be the manifest `id`, not the source directory name.
+
+### 1. Build the device artifact (musl)
+
+```sh
+export PLAYOS_SDK=/home/nikmes/playos/playos-tools/sdk
+cd /home/nikmes/playos/playos-samples/bunnymark        # or any game with CMakeLists.txt
+"$PLAYOS_SDK/scripts/build-device.sh" . build-device
+file build-device/bin/game    # interpreter must be ld-musl-x86_64.so.1
+```
+
+If the SDK tree is missing or stale, regenerate it from a completed Ally build:
+
+```sh
+cd /home/nikmes/playos/playos-refdistro
+scripts/export-sdk.sh output/ally
+```
+
+### 2. Stage the on-device layout
+
+```sh
+GAME_ID=$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' manifest.json | head -1)
+rm -rf /tmp/game-payload && mkdir -p /tmp/game-payload/bin
+cp build-device/bin/game /tmp/game-payload/bin/game    # honor "executable" in the manifest
+cp manifest.json /tmp/game-payload/
+for d in assets resources; do [ -d "$d" ] && cp -a "$d" /tmp/game-payload/; done
+tar -czf "/tmp/$GAME_ID.tar.gz" -C /tmp/game-payload .
+```
+
+### 3. Install it atomically over SSH
+
+Dropbear has no SFTP server; stream a tar. Stop any running game first, unpack into a
+sibling directory, then swap it in so a half-copied tree is never visible:
+
+```sh
+DEV=/home/nikmes/playos/playos-tools/tools/playos-dev/playos_dev.py
+python3 "$DEV" --host $target games terminate 2>/dev/null || true
+
+ssh root@$target "rm -rf '/data/games/$GAME_ID.new' &&
+  mkdir -p '/data/games/$GAME_ID.new' &&
+  tar -xzf - -C '/data/games/$GAME_ID.new'" < "/tmp/$GAME_ID.tar.gz"
+
+ssh root@$target "rm -rf '/data/games/$GAME_ID.old';
+  mv '/data/games/$GAME_ID' '/data/games/$GAME_ID.old' 2>/dev/null;
+  mv '/data/games/$GAME_ID.new' '/data/games/$GAME_ID';
+  chmod -R a+rX '/data/games/$GAME_ID';
+  ls -l '/data/games/$GAME_ID/bin/game'"
+```
+
+### 4. Launch and verify
+
+```sh
+python3 "$DEV" --host $target games list                  # id, name, version, running
+python3 "$DEV" --host $target games launch "$GAME_ID"     # LaunchGame on control.sock
+python3 "$DEV" --host $target logs init --grep "spawning game" --lines 20
+ssh root@$target "tail -20 '/data/log/game-$GAME_ID-stderr.log'"
+python3 "$DEV" --host $target shot --out /tmp/ally-game.png
+```
+
+`games launch` only checks that the manifest is readable; `playos-init` does the real work —
+it validates the manifest, applies Landlock/seccomp and the uid drop, then execs the binary.
+Game stdout/stderr lands in `/data/log/game-<id>-stderr.log`. A new `/data/games` entry also
+appears in the shell library; restart the shell only if the library does not pick it up.
+
+### 5. Stop and clean up
+
+```sh
+python3 "$DEV" --host $target games terminate
+ssh root@$target "rm -rf '/data/games/$GAME_ID' '/data/games/$GAME_ID.old'"
+```
+
+Keep the `.old` tree until the new build is verified, then delete it. Removing the directory
+is the uninstall; there is no separate registration step.
+
+Notes:
+
+- Shipped samples are seeded from `/usr/share/playos/games/` **only on first boot** of a fresh
+  `/data`, so replacing `/data/games/<id>/` is also how you update a shipped sample without
+  reflashing.
+- Assets and `resources/` must live inside `/data/games/<id>/`; the Landlock allowlist does not
+  let a game read arbitrary paths.
+- `touch-demo` and `osk-demo` have no `CMakeLists.txt`; build those through the image
+  (`make ally-dev-usb-image`) or compile manually with the SDK toolchain.
+- Exit a game with `games terminate` or the overlay's Quit Game; do not kill it by PID.
 
 ## QEMU caveat
 

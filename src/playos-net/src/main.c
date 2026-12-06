@@ -156,6 +156,7 @@ typedef struct {
     /* S48: auto-connect is retried instead of tried once. The old code set
      * auto_connected before the attempt, so a race with wpa_supplicant lost
      * the only chance and the user was asked for the key again. */
+    int         user_disconnected;   /* the user asked to disconnect */
     int         auto_pending;        /* still trying */
     int         auto_attempts;
     long long   auto_next_ms;
@@ -238,6 +239,28 @@ auto_connect_step(net_state *st)
         net_log("WARN", "auto-connect to '%s' failed (%s)", ssid, reason);
 
     st->auto_next_ms = now + AUTO_RETRY_MS;
+}
+
+/* Re-arm the budget. A link can drop for reasons the user did not ask for
+ * (AP reboot, roam, resume), and the first budget may already have expired
+ * while the radio was busy — so each loss gets a fresh window rather than
+ * leaving the device offline until reboot. An explicit Disconnect suppresses
+ * it: the user meant it. */
+static void
+auto_connect_rearm(net_state *st)
+{
+    if (st->user_disconnected)
+        return;
+    {
+        char ssid[PLAYOS_NET_SSID_MAX * 4 + 1], sec[PLAYOS_NET_SEC_MAX], psk[128];
+        if (profiles_load_last(st->profiles_dir, ssid, sizeof(ssid), sec,
+                               sizeof(sec), psk, sizeof(psk)) != 0)
+            return;
+    }
+    st->auto_pending = 1;
+    st->auto_attempts = 0;
+    st->auto_next_ms = 0;
+    st->auto_deadline_ms = now_ms() + AUTO_DEADLINE_MS;
 }
 
 /* Try to (re)connect to wpa_supplicant; cheap to call when already connected. */
@@ -346,6 +369,9 @@ static void handle_request(net_state *st, int fd, const char *type,
             return;
         }
 
+        st->user_disconnected = 0;
+        st->auto_attempts = 0;
+
         /* S48: an empty psk means "use what you already have for this SSID".
          * Open networks legitimately send an empty key, so the lookup only
          * applies to secured ones — and without it wpa_connect() would treat
@@ -418,6 +444,9 @@ static void handle_request(net_state *st, int fd, const char *type,
             reply(fd, "Error", "\"error\":\"no_wpa\"");
             return;
         }
+        /* The user asked for this: do not silently reconnect behind them. */
+        st->user_disconnected = 1;
+        st->auto_pending = 0;
         wpa_disconnect(st->wpa);
         st->pending_save = 0;
         net_log("INFO", "disconnected on request");
@@ -558,10 +587,14 @@ int main(int argc, char **argv)
                 snprintf(extra, sizeof(extra), "\"state\":\"%s\"", state);
                 net_log("INFO", "state -> %s", state);
 
-                if (strcmp(state, "connected") == 0)
+                if (strcmp(state, "connected") == 0) {
                     st.auto_pending = 0;
-                else if (strcmp(state, "failed") == 0)
+                    st.auto_attempts = 0;
+                } else if (strcmp(state, "failed") == 0) {
                     st.auto_pending = 0;   /* wrong key: do not hammer */
+                } else if (strcmp(state, "disconnected") == 0) {
+                    auto_connect_rearm(&st);
+                }
 
                 if (strcmp(state, "connected") == 0 && st.pending_save) {
                     /* Only persist the credential that actually associated;

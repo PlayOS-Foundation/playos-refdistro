@@ -54,6 +54,7 @@
 #define DEVD_UNIX        "/run/playos/devd.sock"
 #define DEVD_TOKEN_PATH  "/run/playos/devd.token"
 #define DEVD_READY_PATH  "/run/playos/devd.ready"
+#define DEVD_DEVICE_ID   "/data/config/device-id"
 #define DEVD_LOG_PATH    "/data/log/devd.log"
 #define DEVD_STAGING     "/data/devd/staging"
 #define DEVD_HOTSWAP     "/data/shell-hotswap"
@@ -74,6 +75,9 @@ static int g_beacon_port = 7788;
 static int g_uinput_pad = -1;
 static int g_uinput_kbd = -1;
 static unsigned g_stream_seq = 0;
+static char g_device_id[17];
+
+static void caps_add(cJSON *caps);
 
 typedef struct {
     int    active;
@@ -1485,6 +1489,11 @@ op_doctor(client_t *c, int id)
     }
     cJSON_AddBoolToObject(r, "ok", all_ok);
     cJSON_AddItemToObject(r, "checks", checks);
+    if (g_device_id[0])
+        cJSON_AddStringToObject(r, "id", g_device_id);
+    cJSON *doctor_caps = cJSON_CreateObject();
+    caps_add(doctor_caps);
+    cJSON_AddItemToObject(r, "caps", doctor_caps);
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
 }
@@ -1511,6 +1520,11 @@ op_status(client_t *c, int id)
     read_key("/etc/playos/build-info", "PLAYOS_VERSION", ver, sizeof(ver));
     cJSON_AddStringToObject(dev, "os_version", ver);
     cJSON_AddItemToObject(r, "device", dev);
+    if (g_device_id[0])
+        cJSON_AddStringToObject(r, "id", g_device_id);
+    cJSON *status_caps = cJSON_CreateObject();
+    caps_add(status_caps);
+    cJSON_AddItemToObject(r, "caps", status_caps);
 
     if (read_file("/proc/sys/kernel/random/boot_id", buf, sizeof(buf)) == 0) {
         buf[strcspn(buf, "\n")] = '\0';
@@ -3975,6 +3989,112 @@ write_ready(void)
     fclose(f);
 }
 
+static int
+device_id_valid(const char *s)
+{
+    if (!s || strlen(s) != 16)
+        return 0;
+    for (int i = 0; i < 16; i++)
+        if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
+            return 0;
+    return 1;
+}
+
+int
+devd_device_id_ensure(const char *path, char *out, size_t outsz)
+{
+    char buf[64];
+    if (!path || !out || outsz < 17)
+        return -1;
+
+    FILE *f = fopen(path, "r");
+    if (f) {
+        if (fgets(buf, sizeof(buf), f)) {
+            buf[strcspn(buf, "\r\n")] = '\0';
+            if (device_id_valid(buf)) {
+                snprintf(out, outsz, "%s", buf);
+                fclose(f);
+                return 0;
+            }
+        }
+        fclose(f);
+    }
+
+    unsigned char rnd[8];
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0)
+        return -1;
+    ssize_t got = read(fd, rnd, sizeof(rnd));
+    close(fd);
+    if (got != (ssize_t)sizeof(rnd))
+        return -1;
+
+    snprintf(buf, sizeof(buf), "%02x%02x%02x%02x%02x%02x%02x%02x",
+             rnd[0], rnd[1], rnd[2], rnd[3], rnd[4], rnd[5], rnd[6], rnd[7]);
+
+    char dir[PATH_MAX];
+    snprintf(dir, sizeof(dir), "%s", path);
+    char *slash = strrchr(dir, '/');
+    if (slash && slash != dir) {
+        *slash = '\0';
+        if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+            return -1;
+    }
+
+    char tmp[PATH_MAX];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    fprintf(f, "%s\n", buf);
+    if (fclose(f) != 0 || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    snprintf(out, outsz, "%s", buf);
+    return 0;
+}
+
+static void
+caps_add(cJSON *caps)
+{
+    cJSON_AddBoolToObject(caps, "input", access("/dev/uinput", F_OK) == 0);
+
+    int drm = 0;
+    DIR *d = opendir("/dev/dri");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL)
+            if (strncmp(e->d_name, "card", 4) == 0) { drm = 1; break; }
+        closedir(d);
+    }
+    cJSON_AddBoolToObject(caps, "drm", drm);
+
+    int audio = 0;
+    d = opendir("/dev/snd");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL)
+            if (strncmp(e->d_name, "controlC", 8) == 0) { audio = 1; break; }
+        closedir(d);
+    }
+    cJSON_AddBoolToObject(caps, "audio", audio);
+
+    int net = 0;
+    struct ifaddrs *ifa = NULL;
+    if (getifaddrs(&ifa) == 0) {
+        for (struct ifaddrs *p = ifa; p; p = p->ifa_next) {
+            if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET &&
+                (p->ifa_flags & IFF_UP) && !(p->ifa_flags & IFF_LOOPBACK)) {
+                net = 1;
+                break;
+            }
+        }
+        freeifaddrs(ifa);
+    }
+    cJSON_AddBoolToObject(caps, "network", net);
+}
+
 #ifndef DEVD_NO_MAIN
 static void
 beacon_send(void)
@@ -4032,6 +4152,11 @@ beacon_send(void)
         cJSON_AddStringToObject(root, "ip", ip);
         cJSON_AddNumberToObject(root, "port", g_beacon_port);
         cJSON_AddStringToObject(root, "ifname", p->ifa_name);
+        if (g_device_id[0])
+            cJSON_AddStringToObject(root, "id", g_device_id);
+        cJSON *caps = cJSON_CreateObject();
+        caps_add(caps);
+        cJSON_AddItemToObject(root, "caps", caps);
         char *txt = cJSON_PrintUnformatted(root);
         cJSON_Delete(root);
         if (txt) {
@@ -4078,6 +4203,11 @@ main(int argc, char **argv)
 
     mkdir_p("/data/devd/staging");
     mkdir_p("/data/shell-hotswap");
+    if (devd_device_id_ensure(DEVD_DEVICE_ID, g_device_id,
+                              sizeof(g_device_id)) != 0) {
+        g_device_id[0] = '\0';
+        log_line("warn: device id unavailable");
+    }
     write_token();
     log_line("playos-devd starting pid=%ld", (long)getpid());
 

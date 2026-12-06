@@ -51,4 +51,10 @@ size_t devd_upload_limit(const char *kind);
 /* Strict ustar extraction: regular files and directories only. */
 int devd_tar_extract(const char *tar_path, const char *dst_dir);
 
+/* Sprint 45: stable device identity for the discovery beacon.
+ * Reads 16 lowercase hex characters from `path`, creating the file (and its
+ * parent directory) from /dev/urandom on first use or when invalid. Returns 0
+ * and writes a NUL-terminated id into `out` on success. */
+int devd_device_id_ensure(const char *path, char *out, size_t outsz);
+
 #endif /* PLAYOS_DEVD_H */

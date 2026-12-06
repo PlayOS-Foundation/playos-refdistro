@@ -1,0 +1,78 @@
+name: PlayOS Device Test
+
+# Runs the smoke suite on the self-hosted Ally.
+#
+# Runner prerequisites (one-time, on the machine wired to the Ally):
+#   - labels: self-hosted, linux, x64, playos-ally
+#   - python3 and ssh; the runner user's key is in the dev image's
+#     /root/.ssh/authorized_keys
+#   - repository variable PLAYOS_ALLY_HOST holds the device address
+#
+# The workflow only uploads the report and screenshots; scripts/scan-artifacts.sh
+# runs before upload and rejects token files or PEM private keys.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+concurrency:
+  group: playos-device-ally
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke suite on the Ally
+    runs-on: [self-hosted, linux, x64, playos-ally]
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout tools
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-tools
+          path: playos-tools
+
+      - name: Checkout refdistro (scanner and sibling layout)
+        uses: actions/checkout@v4
+        with:
+          path: playos-refdistro
+
+      - name: Preflight
+        working-directory: playos-tools/tools/playos-dev
+        env:
+          PLAYOS_ALLY_HOST: ${{ vars.PLAYOS_ALLY_HOST }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAYOS_ALLY_HOST:-}" ]; then
+            echo "PLAYOS_ALLY_HOST repository variable is not set" >&2
+            exit 1
+          fi
+          python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" doctor
+
+      - name: Run smoke suite
+        working-directory: playos-tools/tools/playos-dev
+        env:
+          PLAYOS_ALLY_HOST: ${{ vars.PLAYOS_ALLY_HOST }}
+        run: |
+          python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" \
+            test --suite smoke --report output/ci-report.json
+
+      - name: Scan artifacts for secrets
+        if: always()
+        run: |
+          bash playos-refdistro/scripts/scan-artifacts.sh \
+            playos-tools/tools/playos-dev/output/tests
+
+      - name: Upload report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-report
+          if-no-files-found: warn
+          path: |
+            playos-tools/tools/playos-dev/output/tests/**/report.json
+            playos-tools/tools/playos-dev/output/tests/**/screenshots/*.png
+            playos-tools/tools/playos-dev/output/ci-report.json

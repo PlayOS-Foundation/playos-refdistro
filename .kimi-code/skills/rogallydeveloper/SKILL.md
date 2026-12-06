@@ -31,8 +31,8 @@ to `/data`, bind-mount it over the read-only rootfs, and let `playos-init` resta
 
 The host tooling lives in **`playos-tools/tools/playos-dev/`**:
 
-- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench/update/reboot/display/config/games/slots/discover/crashes/perf/stream/input/seq/test)
-- `playos_dev_mcp.py` — stdio MCP server (22 tools)
+- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench/update/reboot/display/config/games/slots/discover/targets/crashes/perf/stream/input/seq/test)
+- `playos_dev_mcp.py` — stdio MCP server (23 tools)
 
 Health check without the CLI:
 
@@ -90,7 +90,20 @@ python3 playos_dev.py --host $target stream --seconds 10 --fps 1 --out /tmp/fram
 # resumable raw upload
 python3 playos_dev.py --host $target push FILE --dest /data/x --raw
 python3 playos_dev.py --host $target push FILE --dest /data/x --raw --resume-id <id>
+
+# S45 device farm
+python3 playos_dev.py targets --refresh          # stable ids, labels, caps
+python3 playos_dev.py test --suite smoke --target <id>
+python3 playos_dev.py test --all --suite smoke --jobs 2 --report /tmp/report.json
 ```
+
+`targets --refresh` listens for beacons and merges `id`/`caps` into
+`~/.config/playos-dev/targets.json`; labels and cap overrides are user data and
+survive refreshes. A suite holds a per-device `flock` for the whole run: a
+second run returns `device_busy` with the holder, or waits with `--wait-lock`.
+Reports land in `output/tests/<run>/report.json` plus one per target. Suite
+steps accept `timeout_ms`, `retries`, `requires` (caps/labels; missing →
+`skipped` with `missing_cap:<x>`) and `optional`.
 
 `crashes` is the first stop after a service dies: it quotes the lines around the newest
 `Assertion`/`segfault`/`signal=` marker from the owning log. Coredumps are **not** produced
@@ -143,7 +156,7 @@ Register the stdio server once (user-level config):
 
 The tools are `mcp__playos-ally__dev_doctor`, `dev_status`, `dev_deploy`, `dev_hotswap`,
 `dev_update`, `dev_reboot`, `dev_display`, `dev_config`, `dev_games`, `dev_slots`,
-`dev_discover`, `dev_deploy_all`, `dev_input`, `dev_test`,
+`dev_discover`, `dev_targets`, `dev_deploy_all`, `dev_input`, `dev_test`,
 `dev_screenshot`, `dev_logs`, `dev_restart`, `dev_rollback`, `dev_bench`,
 `dev_crashes`, `dev_perf`, `dev_stream`. Edits apply to new sessions; verify with `/mcp`.
 

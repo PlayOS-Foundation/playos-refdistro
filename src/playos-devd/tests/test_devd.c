@@ -224,6 +224,37 @@ test_tar(void)
     rmdir(dir);
 }
 
+static void
+test_device_id(void)
+{
+    char dir[] = "/tmp/devd-id-XXXXXX";
+    char path[PATH_MAX], a[17] = {0}, b[17] = {0};
+    CHECK(mkdtemp(dir) != NULL);
+    snprintf(path, sizeof(path), "%s/device-id", dir);
+
+    CHECK(devd_device_id_ensure(path, a, sizeof(a)) == 0);
+    CHECK(strlen(a) == 16);
+    for (size_t i = 0; i < strlen(a); i++)
+        CHECK((a[i] >= '0' && a[i] <= '9') || (a[i] >= 'a' && a[i] <= 'f'));
+
+    /* A second call must return the persisted value. */
+    CHECK(devd_device_id_ensure(path, b, sizeof(b)) == 0);
+    CHECK(strcmp(a, b) == 0);
+
+    /* A corrupt file is regenerated, not trusted. */
+    {
+        FILE *f = fopen(path, "w");
+        CHECK(f != NULL);
+        if (f) { fputs("not-an-id\n", f); fclose(f); }
+    }
+    CHECK(devd_device_id_ensure(path, b, sizeof(b)) == 0);
+    CHECK(strlen(b) == 16);
+    CHECK(strcmp(a, b) != 0);
+
+    unlink(path);
+    rmdir(dir);
+}
+
 int
 main(void)
 {
@@ -236,6 +267,7 @@ main(void)
     test_boot_state();
     test_paths();
     test_tar();
+    test_device_id();
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

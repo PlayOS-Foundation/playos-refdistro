@@ -31,8 +31,8 @@ to `/data`, bind-mount it over the read-only rootfs, and let `playos-init` resta
 
 The host tooling lives in **`playos-tools/tools/playos-dev/`**:
 
-- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench/update/reboot/display/config/games/slots/discover/input/seq/test)
-- `playos_dev_mcp.py` — stdio MCP server (nine tools)
+- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench/update/reboot/display/config/games/slots/discover/crashes/perf/stream/input/seq/test)
+- `playos_dev_mcp.py` — stdio MCP server (22 tools)
 
 Health check without the CLI:
 
@@ -49,6 +49,16 @@ If `devd.ready` is missing: check `/etc/playos/devd.enable` and `/usr/sbin/playo
 `tcp listener 127.0.0.1:7788 unavailable`, bring `lo` up (`ifconfig lo up`) and restart devd;
 newer builds retry the bind automatically. If the port accepts but no `hello` arrives, see
 G-038 (console fd bug) — use the fixed image.
+
+If you killed devd several times, init hits its restart limit and leaves it down. Bring it up
+by hand for the rest of the boot (the supervised instance returns after reboot):
+
+```sh
+ssh root@$target 'setsid /usr/sbin/playos-devd >/data/log/devd-stderr.log 2>&1 </dev/null &'
+```
+
+The token is per boot (`/run/playos/devd.token`); the CLI fetches it over the tunnel, so a
+manually started devd is still reachable as long as SSH works.
 
 ## Fast path: `playos-dev` (Sprint 30)
 
@@ -71,7 +81,29 @@ python3 playos_dev.py --host $target shot --out /tmp/ally.png
 python3 playos_dev.py --host $target logs shell -f
 python3 playos_dev.py --host $target bench 6
 python3 playos_dev.py --host $target rollback
+
+# S44 observability
+python3 playos_dev.py --host $target crashes          # dmesg + newest crash marker + log context
+python3 playos_dev.py --host $target perf             # fps p50/p95/max, CPU/RSS, GPU
+python3 playos_dev.py --host $target stream --seconds 10 --fps 1 --out /tmp/frames
+
+# resumable raw upload
+python3 playos_dev.py --host $target push FILE --dest /data/x --raw
+python3 playos_dev.py --host $target push FILE --dest /data/x --raw --resume-id <id>
 ```
+
+`crashes` is the first stop after a service dies: it quotes the lines around the newest
+`Assertion`/`segfault`/`signal=` marker from the owning log. Coredumps are **not** produced
+(`core_pattern=core`, no `RLIMIT_CORE`), so `/data/cores` is best-effort only.
+
+`perf` reads the shell's 5 s `fps (… p50=… p95=… max=…)` line plus 250 ms CPU/RSS per
+service and GPU sysfs. If the fps block is empty the shell is still starting — retry.
+
+`stream` is opt-in, 1–2 fps, at most 60 s; frames are dropped rather than buffered when the
+link is slow. A `push --raw` that drops mid-frame detaches its staging file; re-send with
+`--resume-id <id>` (returned by the first `push_begin`) to continue from `received`. Resume
+only survives while the same devd process runs — a fresh push without an id discards the
+stale partial.
 
 It fetches the per-boot token and opens the SSH tunnel itself. If the host key changed after
 a reinstall, pass `--ssh-known-hosts ~/.ssh/known_hosts` (after `ssh-keygen -R <ip>`).
@@ -79,9 +111,10 @@ a reinstall, pass `--ssh-known-hosts ~/.ssh/known_hosts` (after `ssh-keygen -R <
 ### Screenshot every panel without a controller
 
 The shell accepts a dev-only start screen (`PLAYOS_DEBUG_SCREEN` env, or the first line of
-`/data/config/shell-debug-screen`). The Ally has no `/dev/uinput`, so this is the only way to
-see panels remotely. Names: `home`, `settings`, `display`, `audio`, `power`, `input`,
-`appearance`, `network`, `system`, `recovery`, `installer`.
+`/data/config/shell-debug-screen`). On images with UINPUT (S43+) prefer the virtual-pad
+input suite; the debug screen is the quickest way to capture a specific panel. Names:
+`home`, `settings`, `display`, `audio`, `power`, `input`, `appearance`, `network`, `system`,
+`recovery`, `installer`.
 
 ```sh
 echo system | ssh root@$target 'cat > /data/config/shell-debug-screen'
@@ -111,8 +144,8 @@ Register the stdio server once (user-level config):
 The tools are `mcp__playos-ally__dev_doctor`, `dev_status`, `dev_deploy`, `dev_hotswap`,
 `dev_update`, `dev_reboot`, `dev_display`, `dev_config`, `dev_games`, `dev_slots`,
 `dev_discover`, `dev_deploy_all`, `dev_input`, `dev_test`,
-`dev_screenshot`, `dev_logs`, `dev_restart`, `dev_rollback`, `dev_bench`. Edits apply to new
-sessions; verify with `/mcp`.
+`dev_screenshot`, `dev_logs`, `dev_restart`, `dev_rollback`, `dev_bench`,
+`dev_crashes`, `dev_perf`, `dev_stream`. Edits apply to new sessions; verify with `/mcp`.
 
 Recipe 13 has the full troubleshooting list; the manual sections below remain the fallback
 when devd is absent.

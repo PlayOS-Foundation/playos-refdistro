@@ -58,6 +58,7 @@
 #define DEVD_STAGING     "/data/devd/staging"
 #define DEVD_HOTSWAP     "/data/shell-hotswap"
 #define DEVD_UPDATES     "/data/updates"
+#define DEVD_MAX_RAW     (256u * 1024u)
 #define PLAYOS_CONTROL_SOCKET "/run/playos/control.sock"
 #define PLAYOS_CTRL_MAGIC 0x504C4F53u
 #define PLAYOS_CTRL_TIMEOUT_MS 300000
@@ -85,6 +86,8 @@ typedef struct {
     off_t  written;
     off_t  expected;
     char   expected_hex[65];
+    int    owner_fd;
+    int    detached;
 } upload_t;
 
 static upload_t g_upload;
@@ -108,6 +111,13 @@ typedef struct {
     char   stream_grep[128];
     char   stream_level[8];
     int    stream_since_boot;
+    int    raw_upload;
+    int    stream_screen;
+    int    screen_fps;
+    double screen_until;
+    double screen_next;
+    unsigned screen_frames;
+    unsigned screen_dropped;
     double keepalive_at;
 } client_t;
 
@@ -673,6 +683,55 @@ devd_upload_name_valid(const char *kind, const char *name)
     return 1;
 }
 
+static void
+upload_detach(int fd)
+{
+    if (g_upload.active && g_upload.owner_fd == fd) {
+        if (g_upload.fd >= 0)
+            close(g_upload.fd);
+        g_upload.fd = -1;
+        g_upload.active = 0;
+        g_upload.detached = 1;
+        g_upload.owner_fd = 0;
+    }
+}
+
+static int
+upload_write_chunk_data(const char *data, size_t len, off_t offset)
+{
+    if (!g_upload.active || offset != g_upload.written)
+        return -2;
+    if (len > DEVD_MAX_RAW || g_upload.written + (off_t)len > g_upload.expected)
+        return -1;
+    if (write_all(g_upload.fd, data, len) != 0)
+        return -1;
+    sha256_update(&g_upload.sha, (const unsigned char *)data, len);
+    g_upload.written += (off_t)len;
+    return 0;
+}
+
+static int
+rehash_prefix(const char *path, off_t size, sha256_ctx *out)
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    sha256_init(out);
+    unsigned char buf[65536];
+    off_t left = size;
+    while (left > 0) {
+        ssize_t n = read(fd, buf, left < (off_t)sizeof(buf) ? (size_t)left : sizeof(buf));
+        if (n <= 0) {
+            close(fd);
+            return -1;
+        }
+        sha256_update(out, buf, (size_t)n);
+        left -= n;
+    }
+    close(fd);
+    return 0;
+}
+
 static int
 upload_begin(cJSON *args, cJSON *resp)
 {
@@ -682,6 +741,8 @@ upload_begin(cJSON *args, cJSON *resp)
     int size = jint(args, "size", -1);
     char id[32];
 
+    const char *resume = jstr(args, "resume_id");
+
     if (g_upload.active)
         return -2; /* busy */
     if (!devd_upload_kind_valid(kind) || !devd_upload_name_valid(kind, name))
@@ -689,6 +750,53 @@ upload_begin(cJSON *args, cJSON *resp)
     if (!sha || strlen(sha) != 64 || size < 0 ||
         (unsigned long long)size > devd_upload_limit(kind))
         return -1;
+
+    if (resume && resume[0]) {
+        for (const char *p = resume; *p; p++)
+            if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') ||
+                  *p == '-'))
+                return -1;
+        char dir[300], path[512];
+        if (snprintf(dir, sizeof(dir), "%s/%s", DEVD_STAGING, resume) >= (int)sizeof(dir) ||
+            snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path))
+            return -1;
+        struct stat st;
+        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+            return -1;
+        if (st.st_size > (off_t)size)
+            return -1;
+        sha256_ctx sha_ctx;
+        if (rehash_prefix(path, (off_t)st.st_size, &sha_ctx) != 0)
+            return -1;
+        memset(&g_upload, 0, sizeof(g_upload));
+        g_upload.fd = open(path, O_WRONLY | O_APPEND | O_CLOEXEC);
+        if (g_upload.fd < 0)
+            return -1;
+        snprintf(g_upload.id, sizeof(g_upload.id), "%s", resume);
+        snprintf(g_upload.kind, sizeof(g_upload.kind), "%s", kind);
+        snprintf(g_upload.name, sizeof(g_upload.name), "%s", name);
+        snprintf(g_upload.path, sizeof(g_upload.path), "%s", path);
+        snprintf(g_upload.expected_hex, sizeof(g_upload.expected_hex), "%s", sha);
+        g_upload.expected = size;
+        g_upload.written = (off_t)st.st_size;
+        g_upload.sha = sha_ctx;
+        g_upload.owner_fd = 0;   /* set by op_push after send */
+        g_upload.active = 1;
+        g_upload.detached = 0;
+        cJSON_AddStringToObject(resp, "upload_id", resume);
+        cJSON_AddNumberToObject(resp, "max_chunk", DEVD_MAX_CHUNK);
+        cJSON_AddNumberToObject(resp, "received", (double)g_upload.written);
+        cJSON_AddBoolToObject(resp, "resumed", 1);
+        return 0;
+    }
+
+    if (g_upload.detached) {
+        char dir[300];
+        unlink(g_upload.path);
+        snprintf(dir, sizeof(dir), "%s/%s", DEVD_STAGING, g_upload.id);
+        rmdir(dir);
+        upload_reset();
+    }
 
     snprintf(id, sizeof(id), "u-%u-%ld", ++g_stream_seq, (long)getpid());
     snprintf(g_upload.id, sizeof(g_upload.id), "%s", id);
@@ -733,30 +841,25 @@ upload_chunk(cJSON *args, cJSON *resp)
         return -2; /* conflict */
     if (!data || devd_base64_decode(data, &raw, &raw_len) != 0)
         return -1;
-    if (raw_len > DEVD_MAX_CHUNK ||
-        g_upload.written + (off_t)raw_len > g_upload.expected) {
+    if (raw_len > DEVD_MAX_CHUNK) {
         free(raw);
         return -1;
     }
-    if (write_all(g_upload.fd, raw, raw_len) != 0) {
-        free(raw);
-        return -1;
-    }
-    sha256_update(&g_upload.sha, raw, raw_len);
-    g_upload.written += (off_t)raw_len;
+    int rc = upload_write_chunk_data((const char *)raw, raw_len, offset);
     free(raw);
+    if (rc != 0)
+        return rc;
     cJSON_AddNumberToObject(resp, "received", (double)raw_len);
     return 0;
 }
 
 static int
-upload_end(cJSON *args, cJSON *resp)
+upload_finish(cJSON *resp)
 {
-    const char *id = jstr(args, "upload_id");
     unsigned char digest[32];
     char hex[65];
 
-    if (!g_upload.active || !id || strcmp(id, g_upload.id) != 0)
+    if (!g_upload.active)
         return -1;
     if (g_upload.written != g_upload.expected)
         return -1;
@@ -1237,6 +1340,15 @@ op_reboot(client_t *c, int id, cJSON *args)
     send_json(c, o);
 }
 
+static int
+upload_end(cJSON *args, cJSON *resp)
+{
+    const char *id = jstr(args, "upload_id");
+    if (!g_upload.active || !id || strcmp(id, g_upload.id) != 0)
+        return -1;
+    return upload_finish(resp);
+}
+
 /* ── operations ────────────────────────────────────────────────────── */
 
 static void
@@ -1272,7 +1384,8 @@ op_hello(client_t *c, int id, cJSON *args)
                            "update", "reboot", "display", "display_set", "config",
                            "config_set", "games", "games_launch", "games_terminate",
                            "slots", "slots_rollback", "input_attach",
-                           "input_destroy", "input", "input_seq"};
+                           "input_destroy", "input", "input_seq",
+                           "crashes", "perf", "screen_stream"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
     cJSON_AddItemToObject(r, "capabilities", caps);
@@ -1489,8 +1602,19 @@ op_push(client_t *c, int id, const char *sub, cJSON *args)
     cJSON *r = cJSON_CreateObject();
     int rc;
 
-    if (strcmp(sub, "push_begin") == 0)
+    int begin_raw = 0;
+    if (strcmp(sub, "push_begin") == 0) {
+        const char *enc = jstr(args, "encoding");
+        begin_raw = enc && strcmp(enc, "raw") == 0;
         rc = upload_begin(args, r);
+        if (rc == 0) {
+            g_upload.owner_fd = c->fd;
+            if (begin_raw) {
+                cJSON_AddBoolToObject(r, "raw", 1);
+                cJSON_AddNumberToObject(r, "max_raw_chunk", DEVD_MAX_RAW);
+            }
+        }
+    }
     else if (strcmp(sub, "push_chunk") == 0)
         rc = upload_chunk(args, r);
     else if (strcmp(sub, "push_end") == 0)
@@ -1501,6 +1625,8 @@ op_push(client_t *c, int id, const char *sub, cJSON *args)
     if (rc == 0) {
         cJSON_AddItemToObject(o, "result", r);
         send_json(c, o);
+        if (begin_raw)
+            c->raw_upload = 1;
     } else {
         cJSON_Delete(r);
         cJSON_Delete(o);
@@ -2136,6 +2262,12 @@ stream_stop(client_t *c)
     c->stream_fd = -1;
     c->stream_id[0] = '\0';
     c->stream_partial_len = 0;
+    c->stream_screen = 0;
+    c->screen_fps = 0;
+    c->screen_until = 0;
+    c->screen_next = 0;
+    c->screen_frames = 0;
+    c->screen_dropped = 0;
 }
 
 static void
@@ -3090,6 +3222,454 @@ op_input_seq(client_t *c, int id, cJSON *args)
     send_json(c, o);
 }
 
+/* ── Sprint 44: crash triage and perf ─────────────────────────────── */
+
+extern int klogctl(int type, char *buf, int len);
+
+static void
+json_add_tail_lines(cJSON *arr, const char *path, int max_lines, int context)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    long start = size > 200000 ? size - 200000 : 0;
+    fseek(f, start, SEEK_SET);
+    char *data = malloc(200001);
+    if (!data) {
+        fclose(f);
+        return;
+    }
+    size_t n = fread(data, 1, 200000, f);
+    fclose(f);
+    data[n] = '\0';
+
+    char *lines[1024];
+    int count = 0;
+    char *p = data;
+    while (p && *p && count < 1024) {
+        char *nl = strchr(p, '\n');
+        if (nl) *nl = '\0';
+        lines[count++] = p;
+        if (!nl) break;
+        p = nl + 1;
+    }
+
+    int crash = -1;
+    if (context)
+        for (int i = count - 1; i >= 0; i--)
+            if (strstr(lines[i], "Assertion") || strstr(lines[i], "segfault") ||
+                strstr(lines[i], "SIGSEGV") || strstr(lines[i], "SIGABRT") ||
+                strstr(lines[i], "signal=") || strstr(lines[i], "crashed")) {
+                crash = i;
+                break;
+            }
+
+    int first = 0, last = count;
+    if (context && crash >= 0) {
+        first = crash - 10 > 0 ? crash - 10 : 0;
+        last = crash + 11 < count ? crash + 11 : count;
+    } else if (count > max_lines) {
+        first = count - max_lines;
+    }
+    for (int i = first; i < last; i++)
+        cJSON_AddItemToArray(arr, cJSON_CreateString(lines[i]));
+    free(data);
+}
+
+static void
+op_crashes(client_t *c, int id, cJSON *args)
+{
+    int lines = jint(args, "lines", 200);
+    if (lines < 10) lines = 10;
+    if (lines > 500) lines = 500;
+
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON *dmesg = cJSON_CreateArray();
+    char *klog = malloc(262144);
+    int kn = -1;
+    if (klog)
+        kn = klogctl(3, klog, 262144 - 1);
+    if (kn > 0) {
+        klog[kn] = '\0';
+        char *lines_arr[1024];
+        int count = 0;
+        char *p = klog;
+        while (p && *p && count < 1024) {
+            char *nl = strchr(p, '\n');
+            if (nl) *nl = '\0';
+            lines_arr[count++] = p;
+            if (!nl) break;
+            p = nl + 1;
+        }
+        int first = count > lines ? count - lines : 0;
+        for (int i = first; i < count; i++)
+            cJSON_AddItemToArray(dmesg, cJSON_CreateString(lines_arr[i]));
+    }
+    free(klog);
+    cJSON_AddItemToObject(r, "dmesg", dmesg);
+    cJSON_AddBoolToObject(r, "dmesg_available", kn > 0);
+
+    cJSON *cores = cJSON_CreateArray();
+    DIR *d = opendir("/data/cores");
+    if (d) {
+        struct dirent *e;
+        int n = 0;
+        while ((e = readdir(d)) != NULL && n < 20) {
+            if (e->d_name[0] == '.')
+                continue;
+            char path[400];
+            snprintf(path, sizeof(path), "/data/cores/%s", e->d_name);
+            struct stat st;
+            if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+                continue;
+            cJSON *item = cJSON_CreateObject();
+            cJSON_AddStringToObject(item, "name", e->d_name);
+            cJSON_AddNumberToObject(item, "size", (double)st.st_size);
+            cJSON_AddNumberToObject(item, "mtime", (double)st.st_mtime);
+            cJSON_AddItemToArray(cores, item);
+            n++;
+        }
+        closedir(d);
+    }
+    cJSON_AddItemToObject(r, "coredumps", cores);
+
+    cJSON *ctx = cJSON_CreateObject();
+    const char *sources[] = { "shell", "compositor", "init" };
+    for (size_t i = 0; i < sizeof(sources) / sizeof(sources[0]); i++) {
+        const char *path = log_path_for(sources[i]);
+        cJSON *arr = cJSON_CreateArray();
+        if (path)
+            json_add_tail_lines(arr, path, 10, 1);
+        cJSON_AddItemToObject(ctx, sources[i], arr);
+    }
+    cJSON_AddItemToObject(r, "context", ctx);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static long
+read_long_file(const char *path)
+{
+    char buf[128] = {0};
+    if (read_file(path, buf, sizeof(buf)) != 0)
+        return -1;
+    return strtol(buf, NULL, 10);
+}
+
+static int
+proc_cpu_rss(pid_t pid, long *ticks, long *rss_kb)
+{
+    char path[64], buf[4096];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    if (read_file(path, buf, sizeof(buf)) != 0)
+        return -1;
+    char *rp = strrchr(buf, ')');
+    if (!rp)
+        return -1;
+    rp++;
+    long utime = 0, stime = 0;
+    int field = 0;
+    char *tok = strtok(rp, " ");
+    while (tok) {
+        /* fields after comm: state=0, ppid=1, ... utime=11, stime=12 */
+        if (field == 11) utime = strtol(tok, NULL, 10);
+        else if (field == 12) stime = strtol(tok, NULL, 10);
+        field++;
+        tok = strtok(NULL, " ");
+    }
+    *ticks = utime + stime;
+
+    snprintf(path, sizeof(path), "/proc/%d/status", (int)pid);
+    *rss_kb = 0;
+    FILE *f = fopen(path, "r");
+    if (f) {
+        while (fgets(buf, sizeof(buf), f))
+            if (strncmp(buf, "VmRSS:", 6) == 0) {
+                *rss_kb = strtol(buf + 6, NULL, 10);
+                break;
+            }
+        fclose(f);
+    }
+    return 0;
+}
+
+static long
+gpu_clock_mhz(void)
+{
+    FILE *f = fopen("/sys/class/drm/card0/device/pp_dpm_sclk", "r");
+    if (!f)
+        return -1;
+    char buf[256];
+    long mhz = -1;
+    while (fgets(buf, sizeof(buf), f)) {
+        if (strchr(buf, '*')) {
+            char *p = strstr(buf, "Mhz");
+            if (p) {
+                char *q = p;
+                while (q > buf && q[-1] == ' ') q--;
+                char *start = q;
+                while (start > buf && (start[-1] >= '0' && start[-1] <= '9')) start--;
+                mhz = strtol(start, NULL, 10);
+            }
+        }
+    }
+    fclose(f);
+    return mhz;
+}
+
+static long
+gpu_temp_c(void)
+{
+    DIR *d = opendir("/sys/class/drm/card0/device/hwmon");
+    if (!d)
+        return -1;
+    struct dirent *e;
+    long temp = -1;
+    while ((e = readdir(d)) != NULL && temp < 0) {
+        if (strncmp(e->d_name, "hwmon", 5) != 0)
+            continue;
+        char path[400];
+        snprintf(path, sizeof(path),
+                 "/sys/class/drm/card0/device/hwmon/%s/temp1_input", e->d_name);
+        long raw = read_long_file(path);
+        if (raw >= 0)
+            temp = raw / 1000;
+    }
+    closedir(d);
+    return temp;
+}
+
+static double
+parse_last_fps(double *frame_ms, double *p50, double *p95, double *fmax)
+{
+    FILE *f = fopen("/data/log/shell-stderr.log", "rb");
+    if (!f)
+        return -1;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    long start = size > 200000 ? size - 200000 : 0;
+    fseek(f, start, SEEK_SET);
+    char *buf = malloc(200001);
+    if (!buf) {
+        fclose(f);
+        return -1;
+    }
+    size_t n = fread(buf, 1, 200000, f);
+    fclose(f);
+    buf[n] = '\0';
+    double fps = -1;
+    char *p = NULL;
+    for (char *q = buf; (q = strstr(q, "fps (")) != NULL; p = q, q++);
+    if (p) {
+        char *num = p;
+        while (num > buf && num[-1] == ' ') num--;
+        char *startn = num;
+        while (startn > buf && ((startn[-1] >= '0' && startn[-1] <= '9') ||
+                                startn[-1] == '.'))
+            startn--;
+        fps = strtod(startn, NULL);
+        char *fm = strstr(p, "ms/frame");
+        if (fm) {
+            char *q = fm;
+            while (q > p && ((q[-1] >= '0' && q[-1] <= '9') || q[-1] == '.'))
+                q--;
+            *frame_ms = strtod(q, NULL);
+        }
+        char *r50 = strstr(p, "p50=");
+        char *r95 = strstr(p, "p95=");
+        char *rmx = strstr(p, "max=");
+        *p50 = r50 ? strtod(r50 + 4, NULL) : -1;
+        *p95 = r95 ? strtod(r95 + 4, NULL) : -1;
+        *fmax = rmx ? strtod(rmx + 4, NULL) : -1;
+    }
+    free(buf);
+    return fps;
+}
+
+static void
+op_perf(client_t *c, int id, cJSON *args)
+{
+    (void)args;
+    double frame_ms = -1, p50 = -1, p95 = -1, fmax = -1;
+    double fps = parse_last_fps(&frame_ms, &p50, &p95, &fmax);
+
+    const char *names[] = { "playos-shell", "playos-compositor", "playos-overlay" };
+    pid_t pids[3];
+    long t0[3] = {0}, rss[3] = {0};
+    for (int i = 0; i < 3; i++) {
+        pids[i] = find_process(names[i]);
+        if (pids[i] > 0)
+            (void)proc_cpu_rss(pids[i], &t0[i], &rss[i]);
+    }
+    usleep(250 * 1000);
+    long hz = sysconf(_SC_CLK_TCK);
+    if (hz <= 0) hz = 100;
+
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    if (fps >= 0)
+        cJSON_AddNumberToObject(r, "fps_avg", fps);
+    else
+        cJSON_AddNullToObject(r, "fps_avg");
+    if (frame_ms >= 0) cJSON_AddNumberToObject(r, "frame_ms_avg", frame_ms);
+    if (p50 >= 0) cJSON_AddNumberToObject(r, "frame_ms_p50", p50);
+    if (p95 >= 0) cJSON_AddNumberToObject(r, "frame_ms_p95", p95);
+    if (fmax >= 0) cJSON_AddNumberToObject(r, "frame_ms_max", fmax);
+
+    cJSON *services = cJSON_CreateArray();
+    for (int i = 0; i < 3; i++) {
+        if (pids[i] <= 0)
+            continue;
+        long t1 = 0, rss1 = 0;
+        if (proc_cpu_rss(pids[i], &t1, &rss1) != 0)
+            continue;
+        cJSON *svc = cJSON_CreateObject();
+        cJSON_AddStringToObject(svc, "name", names[i] + 7);
+        cJSON_AddNumberToObject(svc, "pid", pids[i]);
+        cJSON_AddNumberToObject(svc, "cpu_percent",
+            (double)(t1 - t0[i]) / (double)hz / 0.25 * 100.0);
+        cJSON_AddNumberToObject(svc, "rss_kb", rss1);
+        cJSON_AddItemToArray(services, svc);
+    }
+    cJSON_AddItemToObject(r, "services", services);
+
+    cJSON *gpu = cJSON_CreateObject();
+    long busy = read_long_file("/sys/class/drm/card0/device/gpu_busy_percent");
+    long clock = gpu_clock_mhz();
+    long temp = gpu_temp_c();
+    if (busy >= 0) cJSON_AddNumberToObject(gpu, "busy_percent", busy);
+    else cJSON_AddNullToObject(gpu, "busy_percent");
+    if (clock >= 0) cJSON_AddNumberToObject(gpu, "clock_mhz", clock);
+    else cJSON_AddNullToObject(gpu, "clock_mhz");
+    if (temp >= 0) cJSON_AddNumberToObject(gpu, "temp_c", temp);
+    else cJSON_AddNullToObject(gpu, "temp_c");
+    cJSON_AddItemToObject(r, "gpu", gpu);
+
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+/* ── Sprint 44: screen stream ─────────────────────────────────────── */
+
+static double
+mono_now(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+static void
+op_screen_stream(client_t *c, int id, cJSON *args)
+{
+    int fps = jint(args, "fps", 2);
+    int seconds = jint(args, "seconds", 10);
+    if (fps < 1) fps = 1;
+    if (fps > 2) fps = 2;
+    if (seconds < 1) seconds = 1;
+    if (seconds > 60) seconds = 60;
+
+    stream_stop(c);
+    c->stream_screen = 1;
+    c->screen_fps = fps;
+    c->screen_until = mono_now() + seconds;
+    c->screen_next = mono_now();
+    c->screen_frames = 0;
+    c->screen_dropped = 0;
+    snprintf(c->stream_id, sizeof(c->stream_id), "s-%u", ++g_stream_seq);
+
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "stream_id", c->stream_id);
+    cJSON_AddNumberToObject(r, "fps", fps);
+    cJSON_AddNumberToObject(r, "seconds", seconds);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static void
+screen_stream_pump(client_t *c)
+{
+    if (!c->stream_screen)
+        return;
+    double now = mono_now();
+    if (now >= c->screen_until) {
+        cJSON *ev = cJSON_CreateObject();
+        cJSON *d = cJSON_CreateObject();
+        cJSON_AddNumberToObject(ev, "v", 1);
+        cJSON_AddStringToObject(ev, "event", "screen_end");
+        cJSON_AddStringToObject(d, "stream_id", c->stream_id);
+        cJSON_AddNumberToObject(d, "frames", c->screen_frames);
+        cJSON_AddNumberToObject(d, "dropped", c->screen_dropped);
+        cJSON_AddItemToObject(ev, "data", d);
+        send_json(c, ev);
+        stream_stop(c);
+        return;
+    }
+    if (now < c->screen_next)
+        return;
+
+    char rel[300], hash[65] = "";
+    int w = 0, h = 0;
+    long size = 0;
+    if (screenshot_one(1000, rel, sizeof(rel), hash, sizeof(hash),
+                       &w, &h, &size) != 0) {
+        c->screen_dropped++;
+        c->screen_next = now + 1.0 / (double)c->screen_fps;
+        return;
+    }
+
+    char full[512];
+    snprintf(full, sizeof(full), "/data/screenshots/%s", strrchr(rel, '/') + 1);
+    int fd = open(full, O_RDONLY | O_CLOEXEC);
+    unsigned char *png = NULL;
+    if (fd >= 0 && size > 0 && size <= 2 * 1024 * 1024) {
+        png = malloc((size_t)size);
+        if (png && read(fd, png, (size_t)size) != size) {
+            free(png);
+            png = NULL;
+        }
+        close(fd);
+    } else if (fd >= 0) {
+        close(fd);
+    }
+    unlink(full);
+
+    if (!png) {
+        c->screen_dropped++;
+        c->screen_next = now + 1.0 / (double)c->screen_fps;
+        return;
+    }
+
+    char *b64 = devd_base64_encode(png, (size_t)size);
+    free(png);
+    if (!b64) {
+        c->screen_dropped++;
+        c->screen_next = now + 1.0 / (double)c->screen_fps;
+        return;
+    }
+
+    cJSON *ev = cJSON_CreateObject();
+    cJSON *d = cJSON_CreateObject();
+    cJSON_AddNumberToObject(ev, "v", 1);
+    cJSON_AddStringToObject(ev, "event", "screen_frame");
+    cJSON_AddStringToObject(d, "stream_id", c->stream_id);
+    cJSON_AddNumberToObject(d, "index", c->screen_frames);
+    cJSON_AddNumberToObject(d, "width", w);
+    cJSON_AddNumberToObject(d, "height", h);
+    cJSON_AddStringToObject(d, "sha256", hash);
+    cJSON_AddStringToObject(d, "image", b64);
+    cJSON_AddItemToObject(ev, "data", d);
+    send_json(c, ev);
+    free(b64);
+
+    c->screen_frames++;
+    c->screen_next = now + 1.0 / (double)c->screen_fps;
+}
+
 /* ── request dispatch ──────────────────────────────────────────────── */
 
 static void
@@ -3179,6 +3759,13 @@ process_line(client_t *c, char *line)
     } else if (strcmp(op, "input_seq") == 0) {
         if (!args) { send_error(c, id, "bad_request", "missing args"); }
         else op_input_seq(c, id, args);
+    } else if (strcmp(op, "crashes") == 0) {
+        op_crashes(c, id, args);
+    } else if (strcmp(op, "perf") == 0) {
+        op_perf(c, id, args);
+    } else if (strcmp(op, "screen_stream") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_screen_stream(c, id, args);
     } else {
         send_error(c, id, "unsupported", "unknown op");
     }
@@ -3190,6 +3777,8 @@ process_line(client_t *c, char *line)
 static void
 client_close(client_t *c)
 {
+    if (c->fd >= 0)
+        upload_detach(c->fd);
     stream_stop(c);
     if (c->fd >= 0)
         close(c->fd);
@@ -3201,8 +3790,87 @@ client_close(client_t *c)
 }
 
 static void
+client_read_raw(client_t *c)
+{
+    ssize_t n = recv(c->fd, c->buf + c->len, sizeof(c->buf) - c->len, 0);
+    if (n <= 0) {
+        client_close(c);
+        return;
+    }
+    c->len += (size_t)n;
+
+    for (;;) {
+        if (c->len < 12)
+            break;
+        uint32_t len;
+        uint64_t off;
+        memcpy(&len, c->buf, 4);
+        memcpy(&off, c->buf + 4, 8);
+        if (len > DEVD_MAX_RAW) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "v", 1);
+            cJSON_AddBoolToObject(o, "ok", 0);
+            cJSON_AddStringToObject(o, "error", "frame_too_large");
+            send_json(c, o);
+            c->raw_upload = 0;
+            client_close(c);
+            return;
+        }
+        if (c->len < 12 + (size_t)len)
+            break;
+
+        if (len == 0) {
+            c->raw_upload = 0;
+            cJSON *resp = cJSON_CreateObject();
+            int rc = upload_finish(resp);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "v", 1);
+            if (rc == 0) {
+                cJSON_AddBoolToObject(o, "raw_end", 1);
+                cJSON_AddItemToObject(o, "result", resp);
+            } else {
+                cJSON_Delete(resp);
+                cJSON_AddBoolToObject(o, "raw_end", 1);
+                cJSON_AddBoolToObject(o, "ok", 0);
+                cJSON_AddStringToObject(o, "error",
+                                        rc == -3 ? "verify_failed" : "bad_request");
+            }
+            send_json(c, o);
+            memmove(c->buf, c->buf + 12, c->len - 12);
+            c->len -= 12;
+            continue;
+        }
+
+        int rc = upload_write_chunk_data(c->buf + 12, len, (off_t)off);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "v", 1);
+        cJSON_AddBoolToObject(o, "raw_ack", 1);
+        if (rc == 0) {
+            cJSON_AddNumberToObject(o, "received", (double)len);
+        } else {
+            cJSON_AddBoolToObject(o, "ok", 0);
+            cJSON_AddStringToObject(o, "error", rc == -2 ? "conflict" : "bad_chunk");
+        }
+        send_json(c, o);
+        memmove(c->buf, c->buf + 12 + len, c->len - 12 - len);
+        c->len -= 12 + len;
+        if (rc != 0) {
+            c->raw_upload = 0;
+            client_close(c);
+            return;
+        }
+    }
+    if (c->len == sizeof(c->buf))
+        client_close(c);
+}
+
+static void
 client_read(client_t *c)
 {
+    if (c->raw_upload) {
+        client_read_raw(c);
+        return;
+    }
     ssize_t n = recv(c->fd, c->buf + c->len, sizeof(c->buf) - c->len, 0);
     if (n <= 0) {
         client_close(c);
@@ -3504,8 +4172,10 @@ main(int argc, char **argv)
             }
         }
         for (int i = 0; i < DEVD_MAX_CLIENTS; i++)
-            if (g_clients[i].fd >= 0)
+            if (g_clients[i].fd >= 0) {
                 stream_pump(&g_clients[i]);
+                screen_stream_pump(&g_clients[i]);
+            }
     }
 
     for (int i = 0; i < DEVD_MAX_CLIENTS; i++)

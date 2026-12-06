@@ -187,12 +187,27 @@ if [[ -n "$LOOP_DEV" ]]; then
     M="$(mktemp -d)"
     # Installed layout: p1 = ESP (BOOTX64.EFI), p2 = raw squashfs rootfs.
     if sudo mount "${LOOP_DEV}p1" "$M" 2>/dev/null; then
+        local esp_ok=1
         if [[ -f "$M/EFI/BOOT/BOOTX64.EFI" ]]; then
             echo "  [OK] target ESP has EFI/BOOT/BOOTX64.EFI"
-            ESP_OK=1
         else
             echo "  [FAIL] target ESP missing EFI/BOOT/BOOTX64.EFI"
+            esp_ok=0
         fi
+        if [[ -f "$M/EFI/playos/boot-a.efi" ]]; then
+            echo "  [OK] target ESP has EFI/playos/boot-a.efi"
+        else
+            echo "  [FAIL] target ESP missing EFI/playos/boot-a.efi"
+            esp_ok=0
+        fi
+        if [[ -f "$M/playos/manager" ]] &&
+           [[ "$(sudo cat "$M/playos/boot-slot" 2>/dev/null | tr -d '\r\n')" == "a" ]]; then
+            echo "  [OK] target ESP has manager marker and selector=a"
+        else
+            echo "  [FAIL] target ESP missing manager marker or selector"
+            esp_ok=0
+        fi
+        [[ "$esp_ok" == "1" ]] && ESP_OK=1
         sudo umount "$M"
     else
         echo "  [FAIL] could not mount target ESP"

@@ -84,6 +84,16 @@ int profiles_load_last(const char *dir, char *ssid, size_t ssid_sz,
                        char *security, size_t sec_sz,
                        char *psk, size_t psk_sz);
 
+/* S48: look up one known network by SSID. Returns 0 when a profile exists. */
+int profiles_load(const char *dir, const char *ssid, char *security,
+                  size_t sec_sz, char *psk, size_t psk_sz);
+
+/* S48: is this SSID known? Used for the scan "saved" flag and the UI marker. */
+int profiles_exists(const char *dir, const char *ssid);
+
+/* S48: delete a stored network and clear `last` if it pointed at it. */
+int profiles_forget(const char *dir, const char *ssid);
+
 /* ── helpers ──────────────────────────────────────────────────────────── */
 
 /* First interface under /sys/class/net with a `wireless` directory (the Ally's

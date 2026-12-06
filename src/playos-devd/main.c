@@ -1390,7 +1390,7 @@ op_hello(client_t *c, int id, cJSON *args)
                            "slots", "slots_rollback", "input_attach",
                            "input_destroy", "input", "input_seq",
                            "crashes", "perf", "screen_stream",
-                           "time", "time_sync", "time_set"};
+                           "time", "time_sync", "time_set", "wifi"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
     cJSON_AddItemToObject(r, "capabilities", caps);
@@ -3694,6 +3694,141 @@ screen_stream_pump(client_t *c)
 
 /* ── request dispatch ──────────────────────────────────────────────── */
 
+/* ── Sprint 48: Wi-Fi profiles ──────────────────────────────────────
+ * status  — relay NetworkStatus to playos-net
+ * saved   — list stored SSIDs straight from /data/config/network (root-only,
+ *           and the PSK is never read out)
+ * forget  — relay ForgetNetwork so the daemon also updates its own state */
+static void
+op_wifi(client_t *c, int id, cJSON *args)
+{
+    const char *action = jstr(args, "action");
+    cJSON *o, *r;
+
+    if (!action || strcmp(action, "status") == 0) {
+        char *reply = NULL;
+        int fd = ctrl_open();
+        if (fd < 0) {
+            send_error(c, id, "internal", "control socket unavailable");
+            return;
+        }
+        if (ctrl_send(fd, "{\"v\":1,\"type\":\"NetworkStatus\"}") != 0 ||
+            ctrl_recv(fd, &reply) <= 0) {
+            close(fd);
+            free(reply);
+            send_error(c, id, "internal", "network status failed");
+            return;
+        }
+        close(fd);
+
+        cJSON *root = cJSON_Parse(reply);
+        free(reply);
+        if (!root) {
+            send_error(c, id, "internal", "bad network reply");
+            return;
+        }
+        o = response(id);
+        r = cJSON_CreateObject();
+        {
+            const char *v;
+            v = jstr(root, "state");
+            cJSON_AddStringToObject(r, "state", v ? v : "");
+            v = jstr(root, "ssid");
+            cJSON_AddStringToObject(r, "ssid", v ? v : "");
+            v = jstr(root, "ip");
+            cJSON_AddStringToObject(r, "ip", v ? v : "");
+        }
+        cJSON_AddNumberToObject(r, "signal_dbm", jint(root, "signal_dbm", 0));
+        cJSON_AddItemToObject(o, "result", r);
+        send_json(c, o);
+        cJSON_Delete(root);
+        return;
+    }
+
+    if (strcmp(action, "saved") == 0) {
+        const char *dir = "/data/config/network";
+        DIR *d = opendir(dir);
+        struct dirent *e;
+        cJSON *arr = cJSON_CreateArray();
+
+        if (!arr) {
+            send_error(c, id, "internal", "out of memory");
+            return;
+        }
+        if (d) {
+            while ((e = readdir(d)) != NULL) {
+                char path[512];
+                FILE *f;
+                char body[1024];
+                size_t n;
+                cJSON *p, *ssid;
+
+                if (e->d_name[0] == '.' || !strstr(e->d_name, ".json"))
+                    continue;
+                snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+                f = fopen(path, "r");
+                if (!f)
+                    continue;
+                n = fread(body, 1, sizeof(body) - 1, f);
+                fclose(f);
+                body[n] = '\0';
+                p = cJSON_Parse(body);
+                if (!p)
+                    continue;
+                ssid = cJSON_GetObjectItemCaseSensitive(p, "ssid");
+                if (cJSON_IsString(ssid) && ssid->valuestring)
+                    cJSON_AddItemToArray(arr, cJSON_CreateString(ssid->valuestring));
+                cJSON_Delete(p);
+            }
+            closedir(d);
+        }
+        o = response(id);
+        r = cJSON_CreateObject();
+        cJSON_AddItemToObject(r, "saved", arr);
+        cJSON_AddItemToObject(o, "result", r);
+        send_json(c, o);
+        return;
+    }
+
+    if (strcmp(action, "forget") == 0) {
+        const char *ssid = jstr(args, "ssid");
+        char body[256];
+        char *reply = NULL;
+
+        if (!ssid || !ssid[0]) {
+            send_error(c, id, "bad_request", "ssid required");
+            return;
+        }
+        snprintf(body, sizeof(body),
+                 "{\"v\":1,\"type\":\"ForgetNetwork\",\"ssid\":\"%s\"}", ssid);
+
+        int fd = ctrl_open();
+        if (fd < 0) {
+            send_error(c, id, "internal", "control socket unavailable");
+            return;
+        }
+        if (ctrl_send(fd, body) != 0 || ctrl_recv(fd, &reply) <= 0) {
+            close(fd);
+            free(reply);
+            send_error(c, id, "internal", "forget failed");
+            return;
+        }
+        close(fd);
+
+        int failed = (reply && strstr(reply, "ForgetNetworkError") != NULL);
+        free(reply);
+        o = response(id);
+        r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "ssid", ssid);
+        cJSON_AddBoolToObject(r, "forgot", !failed);
+        cJSON_AddItemToObject(o, "result", r);
+        send_json(c, o);
+        return;
+    }
+
+    send_error(c, id, "bad_request", "unknown wifi action");
+}
+
 /* ── Sprint 47: system time (ADR-0017) ──────────────────────────────
  * Thin wrapper over init's TimeStatus/SyncClock/SetClock. The device clock is
  * init's, and devd must not reimplement the contract. `set` takes
@@ -3870,6 +4005,9 @@ process_line(client_t *c, char *line)
     } else if (strcmp(op, "time_set") == 0) {
         if (!args) { send_error(c, id, "bad_request", "missing args"); }
         else op_time(c, id, "set", args);
+    } else if (strcmp(op, "wifi") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_wifi(c, id, args);
     } else {
         send_error(c, id, "unsupported", "unknown op");
     }

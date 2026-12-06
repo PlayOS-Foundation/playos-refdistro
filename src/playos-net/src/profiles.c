@@ -87,10 +87,115 @@ static int write_file_0600(const char *path, const char *data)
     return 0;
 }
 
+/* Defined below; used by the lookup helper. */
+static int extract(const char *body, const char *key, char *out, size_t out_sz);
+
+/* S48: the profile body is JSON built with %s, so an SSID carrying a quote or a
+ * backslash would corrupt the file and could never be read back. Refuse it
+ * instead of writing something that silently fails on the next boot. */
+static int
+ssid_representable(const char *ssid)
+{
+    for (const char *p = ssid; *p; p++)
+        if (*p == '"' || *p == '\\')
+            return 0;
+    return 1;
+}
+
+static int
+profile_path(const char *dir, const char *ssid, char *out, size_t out_sz)
+{
+    char slug[256];
+    int n;
+
+    if (!dir || !ssid || !ssid[0])
+        return -1;
+    slugify(ssid, slug, sizeof(slug));
+    n = snprintf(out, out_sz, "%s/%s.json", dir, slug);
+    return (n > 0 && (size_t)n < out_sz) ? 0 : -1;
+}
+
+int
+profiles_exists(const char *dir, const char *ssid)
+{
+    char path[900];
+
+    if (profile_path(dir, ssid, path, sizeof(path)) != 0)
+        return 0;
+    return access(path, R_OK) == 0;
+}
+
+int
+profiles_load(const char *dir, const char *ssid, char *security, size_t sec_sz,
+              char *psk, size_t psk_sz)
+{
+    char path[900];
+    char body[1024];
+    FILE *f;
+    size_t got;
+
+    if (profile_path(dir, ssid, path, sizeof(path)) != 0)
+        return -1;
+
+    f = fopen(path, "r");
+    if (!f)
+        return -1;
+    got = fread(body, 1, sizeof(body) - 1, f);
+    fclose(f);
+    body[got] = '\0';
+
+    /* The path is derived from the SSID, so the file only has to be a profile:
+     * a truncated or hostile one simply yields no usable fields. */
+    if (got == 0)
+        return -1;
+    if (extract(body, "security", security, sec_sz) != 0)
+        snprintf(security, sec_sz, "wpa2");
+    if (extract(body, "psk", psk, psk_sz) != 0)
+        psk[0] = '\0';
+    return 0;
+}
+
+int
+profiles_forget(const char *dir, const char *ssid)
+{
+    char path[900];
+    char last[600];
+    char name[300];
+    FILE *f;
+    size_t n;
+
+    if (profile_path(dir, ssid, path, sizeof(path)) != 0)
+        return -1;
+
+    if (unlink(path) != 0 && errno != ENOENT)
+        return -1;
+
+    /* Drop the boot-time pointer when it referred to this profile, otherwise
+     * the next boot would try to load a file that is gone. */
+    snprintf(last, sizeof(last), "%s/last", dir);
+    f = fopen(last, "r");
+    if (!f)
+        return 0;
+    if (fgets(name, sizeof(name), f)) {
+        char pointed[900];
+
+        n = strlen(name);
+        while (n && (name[n - 1] == '\n' || name[n - 1] == '\r'))
+            name[--n] = '\0';
+        snprintf(pointed, sizeof(pointed), "%s/%s", dir, name);
+        if (n && strcmp(pointed, path) == 0)
+            unlink(last);
+    }
+    fclose(f);
+    return 0;
+}
+
 int profiles_save(const char *dir, const char *ssid, const char *security,
                   const char *psk)
 {
     if (!dir || !ssid || !ssid[0])
+        return -1;
+    if (!ssid_representable(ssid))
         return -1;
 
     ensure_dir(dir);

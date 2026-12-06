@@ -142,6 +142,9 @@ static void reply(int fd, const char *type, const char *extra_json)
     playos_ipc_message_free(&msg);
 }
 
+/* Worst-case escaped SSID plus the surrounding JSON fields. */
+#define NET_REPLY_JSON_MAX (PLAYOS_NET_SSID_MAX * 4 + 128)
+
 /* ── Daemon state ─────────────────────────────────────────────────────── */
 
 typedef struct {
@@ -149,7 +152,14 @@ typedef struct {
     const char *ctrl_dir;
     const char *profiles_dir;
     char        ifname[64];
-    int         auto_connected;      /* last-profile auto-connect tried once */
+
+    /* S48: auto-connect is retried instead of tried once. The old code set
+     * auto_connected before the attempt, so a race with wpa_supplicant lost
+     * the only chance and the user was asked for the key again. */
+    int         auto_pending;        /* still trying */
+    int         auto_attempts;
+    long long   auto_next_ms;
+    long long   auto_deadline_ms;
 
     /* Credential waiting for a successful association before it is persisted.
      * Saving on ConnectNetwork stored wrong passphrases, so every boot retried
@@ -159,6 +169,66 @@ typedef struct {
     char        pending_sec[PLAYOS_NET_SEC_MAX];
     char        pending_psk[256];
 } net_state;
+
+#define AUTO_RETRY_MS      5000
+#define AUTO_DEADLINE_MS   90000
+
+static long long
+now_ms(void)
+{
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return 0;
+    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000L;
+}
+
+/* One auto-connect attempt, only when the radio is idle. `wpa_connect()`
+ * returning 0 means the commands were accepted — the outcome arrives as a
+ * state event, so this must never fire while an association is in progress. */
+static void
+auto_connect_step(net_state *st)
+{
+    char ssid[PLAYOS_NET_SSID_MAX * 4 + 1], sec[PLAYOS_NET_SEC_MAX], psk[128];
+    char state[24] = {0}, cur_ssid[PLAYOS_NET_SSID_MAX * 4 + 1], ip[64];
+    char reason[64];
+    long long now = now_ms();
+
+    if (!st->auto_pending)
+        return;
+    if (now < st->auto_next_ms)
+        return;
+    if (now > st->auto_deadline_ms) {
+        net_log("WARN", "auto-connect gave up after %d attempt(s)",
+                st->auto_attempts);
+        st->auto_pending = 0;
+        return;
+    }
+
+    /* Never stack attempts. wpa_status() reports exactly connected /
+     * connecting / disconnected, so anything but idle means "wait". */
+    if (wpa_status(st->wpa, state, sizeof(state), cur_ssid, sizeof(cur_ssid),
+                   ip, sizeof(ip), NULL) == 0 &&
+        strcmp(state, "disconnected") != 0) {
+        st->auto_next_ms = now + AUTO_RETRY_MS;
+        return;
+    }
+
+    if (profiles_load_last(st->profiles_dir, ssid, sizeof(ssid), sec,
+                           sizeof(sec), psk, sizeof(psk)) != 0) {
+        st->auto_pending = 0;   /* nothing saved */
+        return;
+    }
+
+    st->auto_attempts++;
+    if (wpa_connect(st->wpa, ssid, psk, sec, reason, sizeof(reason)) == 0)
+        net_log("INFO", "auto-connecting to saved network '%s' (attempt %d)",
+                ssid, st->auto_attempts);
+    else
+        net_log("WARN", "auto-connect to '%s' failed (%s)", ssid, reason);
+
+    st->auto_next_ms = now + AUTO_RETRY_MS;
+}
 
 /* Try to (re)connect to wpa_supplicant; cheap to call when already connected. */
 static int ensure_wpa(net_state *st)
@@ -174,19 +244,12 @@ static int ensure_wpa(net_state *st)
     net_log("INFO", "connected to wpa_supplicant (%s/%s)", st->ctrl_dir,
             st->ifname);
 
-    /* T7: bring up the most recently used network without user input. */
-    if (!st->auto_connected) {
-        st->auto_connected = 1;
-
-        char ssid[PLAYOS_NET_SSID_MAX * 4 + 1], sec[PLAYOS_NET_SEC_MAX], psk[128];
-        if (profiles_load_last(st->profiles_dir, ssid, sizeof(ssid),
-                               sec, sizeof(sec), psk, sizeof(psk)) == 0) {
-            char reason[64];
-            if (wpa_connect(st->wpa, ssid, psk, sec, reason, sizeof(reason)) == 0)
-                net_log("INFO", "auto-connecting to saved network '%s'", ssid);
-            else
-                net_log("WARN", "auto-connect to '%s' failed (%s)", ssid, reason);
-        }
+    /* T7/S48: bring up the most recently used network without user input,
+     * retrying until the radio is actually ready (see auto_connect_step). */
+    if (!st->auto_pending && st->auto_attempts == 0) {
+        st->auto_pending = 1;
+        st->auto_deadline_ms = now_ms() + AUTO_DEADLINE_MS;
+        auto_connect_step(st);
     }
 
     return 0;
@@ -217,8 +280,11 @@ static void handle_request(net_state *st, int fd, const char *type,
         appf(json, PLAYOS_NET_JSON_MAX, &off, "\"networks\":[");
         for (int i = 0; i < n; i++) {
             appf(json, PLAYOS_NET_JSON_MAX, &off,
-                 "%s{\"ssid\":\"%s\",\"security\":\"%s\",\"signal_dbm\":%d}",
-                 i ? "," : "", aps[i].ssid, aps[i].security, aps[i].signal_dbm);
+                 "%s{\"ssid\":\"%s\",\"security\":\"%s\",\"signal_dbm\":%d,"
+                 "\"saved\":%s}",
+                 i ? "," : "", aps[i].ssid, aps[i].security, aps[i].signal_dbm,
+                 profiles_exists(st->profiles_dir, aps[i].ssid) ? "true"
+                                                                : "false");
             if (off >= PLAYOS_NET_JSON_MAX)
                 break;
         }
@@ -270,9 +336,34 @@ static void handle_request(net_state *st, int fd, const char *type,
             return;
         }
 
+        /* S48: an empty psk means "use what you already have for this SSID".
+         * Open networks legitimately send an empty key, so the lookup only
+         * applies to secured ones — and without it wpa_connect() would treat
+         * the empty psk as an open association and time out instead of
+         * telling the caller it needs a passphrase. */
+        if (!psk[0] && strcmp(sec, "open") != 0) {
+            char stored_sec[PLAYOS_NET_SEC_MAX], stored_psk[128];
+
+            if (profiles_load(st->profiles_dir, ssid, stored_sec,
+                              sizeof(stored_sec), stored_psk,
+                              sizeof(stored_psk)) == 0) {
+                snprintf(sec, sizeof(sec), "%s", stored_sec);
+                snprintf(psk, sizeof(psk), "%s", stored_psk);
+                net_log("INFO", "using saved credential for '%s'", ssid);
+            } else {
+                char err[NET_REPLY_JSON_MAX];
+                snprintf(err, sizeof(err),
+                         "\"ssid\":\"%s\",\"reason\":\"no_credentials\"",
+                         ssid);
+                net_log("INFO", "no stored credential for '%s'", ssid);
+                reply(fd, "ConnectNetworkError", err);
+                return;
+            }
+        }
+
         char reason[64];
         if (wpa_connect(st->wpa, ssid, psk, sec, reason, sizeof(reason)) != 0) {
-            char err[256];
+            char err[NET_REPLY_JSON_MAX];
             snprintf(err, sizeof(err), "\"ssid\":\"%s\",\"reason\":\"%s\"",
                      ssid, reason);
             net_log("WARN", "connect '%s' failed: %s", ssid, reason);
@@ -289,6 +380,26 @@ static void handle_request(net_state *st, int fd, const char *type,
 
         net_log("INFO", "connecting to '%s' (%s)", ssid, sec);
         reply(fd, "ConnectNetworkAck", ack);
+        return;
+    }
+
+    if (strcmp(type, "ForgetNetwork") == 0) {
+        char ssid[PLAYOS_NET_SSID_MAX * 4 + 1] = {0};
+
+        net_json_str(body, "ssid", ssid, sizeof(ssid));
+        if (!ssid[0] || profiles_forget(st->profiles_dir, ssid) != 0) {
+            char err[NET_REPLY_JSON_MAX];
+            snprintf(err, sizeof(err),
+                     "\"ssid\":\"%s\",\"reason\":\"forget_failed\"", ssid);
+            reply(fd, "ForgetNetworkError", err);
+            return;
+        }
+        net_log("INFO", "forgot '%s'", ssid);
+        {
+            char extra[NET_REPLY_JSON_MAX];
+            snprintf(extra, sizeof(extra), "\"ssid\":\"%s\"", ssid);
+            reply(fd, "ForgetNetworkAck", extra);
+        }
         return;
     }
 
@@ -426,6 +537,9 @@ int main(int argc, char **argv)
             }
         }
 
+        /* S48: keep trying the saved network until the radio is ready. */
+        auto_connect_step(&st);
+
         /* wpa_supplicant events → async state changes. */
         if (wfd >= 0 && pfd[1].revents & POLLIN) {
             const char *state = wpa_poll_event(st.wpa);
@@ -433,6 +547,11 @@ int main(int argc, char **argv)
                 char extra[64];
                 snprintf(extra, sizeof(extra), "\"state\":\"%s\"", state);
                 net_log("INFO", "state -> %s", state);
+
+                if (strcmp(state, "connected") == 0)
+                    st.auto_pending = 0;
+                else if (strcmp(state, "failed") == 0)
+                    st.auto_pending = 0;   /* wrong key: do not hammer */
 
                 if (strcmp(state, "connected") == 0 && st.pending_save) {
                     /* Only persist the credential that actually associated;

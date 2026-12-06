@@ -18,6 +18,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
@@ -65,6 +66,8 @@ static volatile sig_atomic_t g_running = 1;
 static char g_token[65];
 static int g_unix_fd = -1;
 static int g_tcp_fd = -1;
+static int g_beacon_fd = -1;
+static int g_beacon_port = 7788;
 static unsigned g_stream_seq = 0;
 
 typedef struct {
@@ -1545,24 +1548,78 @@ file_sha256(const char *path, char out[65])
     return 0;
 }
 
+struct hotswap_service {
+    const char *name;
+    const char *target;
+    const char *staging;   /* directory */
+    const char *proc;
+    int has_assets;
+};
+
+static const struct hotswap_service k_services[] = {
+    { "shell",      "/usr/bin/playos-shell",      "/data/shell-hotswap",      "playos-shell",      1 },
+    { "compositor", "/usr/bin/playos-compositor", "/data/compositor-hotswap", "playos-compositor", 0 },
+    { "overlay",    "/usr/bin/playos-overlay",    "/data/overlay-hotswap",    "playos-overlay",    0 },
+};
+
+static const struct hotswap_service *
+hotswap_service_lookup(const char *name)
+{
+    if (!name)
+        name = "shell";
+    for (size_t i = 0; i < sizeof(k_services) / sizeof(k_services[0]); i++)
+        if (strcmp(name, k_services[i].name) == 0)
+            return &k_services[i];
+    return NULL;
+}
+
+static pid_t
+restart_proc(const char *comm)
+{
+    pid_t old = find_process(comm);
+    if (old <= 0)
+        return 0;
+    kill(old, SIGTERM);
+    return wait_new_process(comm, old, 5000);
+}
+
+static void
+restart_wayland_clients(pid_t *shell_pid, pid_t *overlay_pid)
+{
+    if (shell_pid)
+        *shell_pid = restart_proc("playos-shell");
+    if (overlay_pid)
+        *overlay_pid = restart_proc("playos-overlay");
+}
+
 static void
 op_hotswap(client_t *c, int id, cJSON *args)
 {
+    const char *service = jstr(args, "service");
     const char *binary = jstr(args, "binary");
     const char *assets = jstr(args, "assets");
     int restart = jbool(args, "restart", 1);
+    const struct hotswap_service *svc = hotswap_service_lookup(service);
+    if (!svc) {
+        send_error(c, id, "bad_request", "unknown service");
+        return;
+    }
+    if (svc->has_assets == 0)
+        assets = NULL;
+
     char bpath[PATH_MAX], apath[PATH_MAX], hash[65];
     char srcbin[PATH_MAX], tmpbin[PATH_MAX];
-    int mounted_bin = 0, mounted_assets = 0;
+    const char *base = strrchr(svc->target, '/');
+    base = base ? base + 1 : svc->target;
 
     if (!binary || devd_path_join("/data/devd", binary, srcbin, sizeof(srcbin)) != 0 ||
         file_sha256(srcbin, hash) != 0) {
         send_error(c, id, "not_found", "binary upload not found");
         return;
     }
-    if (mkdir_p(DEVD_HOTSWAP) != 0 ||
-        snprintf(bpath, sizeof(bpath), "%s/playos-shell", DEVD_HOTSWAP) >= (int)sizeof(bpath) ||
-        snprintf(tmpbin, sizeof(tmpbin), "%s/playos-shell.tmp", DEVD_HOTSWAP) >= (int)sizeof(tmpbin)) {
+    if (mkdir_p(svc->staging) != 0 ||
+        snprintf(bpath, sizeof(bpath), "%s/%s", svc->staging, base) >= (int)sizeof(bpath) ||
+        snprintf(tmpbin, sizeof(tmpbin), "%s/%s.tmp", svc->staging, base) >= (int)sizeof(tmpbin)) {
         send_error(c, id, "internal", "hotswap staging failed");
         return;
     }
@@ -1579,65 +1636,90 @@ op_hotswap(client_t *c, int id, cJSON *args)
         }
     }
 
-    umount2("/usr/bin/playos-shell", MNT_DETACH);
+    umount2(svc->target, MNT_DETACH);
     if (assets)
         umount2("/usr/share/playos-shell/assets", MNT_DETACH);
 
-    if (mount(bpath, "/usr/bin/playos-shell", NULL, MS_BIND, NULL) != 0) {
+    if (mount(bpath, svc->target, NULL, MS_BIND, NULL) != 0) {
         send_error(c, id, "internal", "bind mount binary failed");
         return;
     }
-    mounted_bin = 1;
-    if (assets) {
-        if (mount(apath, "/usr/share/playos-shell/assets", NULL, MS_BIND, NULL) != 0) {
-            umount2("/usr/bin/playos-shell", MNT_DETACH);
-            send_error(c, id, "internal", "bind mount assets failed");
-            return;
-        }
-        mounted_assets = 1;
+    if (assets &&
+        mount(apath, "/usr/share/playos-shell/assets", NULL, MS_BIND, NULL) != 0) {
+        umount2(svc->target, MNT_DETACH);
+        send_error(c, id, "internal", "bind mount assets failed");
+        return;
     }
 
-    pid_t old_pid = find_process("playos-shell");
+    pid_t old_pid = find_process(svc->proc);
     pid_t new_pid = old_pid;
+    pid_t shell_pid = 0, overlay_pid = 0;
     if (restart && old_pid > 0) {
         kill(old_pid, SIGTERM);
-        new_pid = wait_new_process("playos-shell", old_pid, 5000);
+        new_pid = wait_new_process(svc->proc, old_pid, 5000);
     }
+    if (restart && strcmp(svc->name, "compositor") == 0)
+        restart_wayland_clients(&shell_pid, &overlay_pid);
 
     cJSON *o = response(id);
     cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "service", svc->name);
     cJSON_AddNumberToObject(r, "old_pid", (double)old_pid);
     cJSON_AddNumberToObject(r, "new_pid", (double)new_pid);
     cJSON_AddBoolToObject(r, "restarted", restart && new_pid > 0 && new_pid != old_pid);
     cJSON_AddStringToObject(r, "binary_sha256", hash);
-    if (mounted_bin && mounted_assets)
-        cJSON_AddBoolToObject(r, "assets_mounted", 1);
+    if (shell_pid)
+        cJSON_AddNumberToObject(r, "shell_pid", (double)shell_pid);
+    if (overlay_pid)
+        cJSON_AddNumberToObject(r, "overlay_pid", (double)overlay_pid);
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
-    log_line("hotswap binary=%s old=%d new=%d", hash, (int)old_pid, (int)new_pid);
+    log_line("hotswap service=%s binary=%s old=%d new=%d", svc->name, hash,
+             (int)old_pid, (int)new_pid);
 }
 
 static void
 op_rollback(client_t *c, int id, cJSON *args)
 {
+    const char *service = jstr(args, "service");
     int restart = jbool(args, "restart", 1);
-    umount2("/usr/bin/playos-shell", MNT_DETACH);
-    umount2("/usr/share/playos-shell/assets", MNT_DETACH);
-    pid_t pid = find_process("playos-shell");
+    const struct hotswap_service *svc = hotswap_service_lookup(service);
+    if (!svc) {
+        send_error(c, id, "bad_request", "unknown service");
+        return;
+    }
+
+    umount2(svc->target, MNT_DETACH);
+    if (svc->has_assets)
+        umount2("/usr/share/playos-shell/assets", MNT_DETACH);
+
+    pid_t pid = find_process(svc->proc);
     pid_t new_pid = pid;
+    pid_t shell_pid = 0, overlay_pid = 0;
     if (restart && pid > 0) {
         kill(pid, SIGTERM);
-        new_pid = wait_new_process("playos-shell", pid, 5000);
+        new_pid = wait_new_process(svc->proc, pid, 5000);
     }
+    if (restart && strcmp(svc->name, "compositor") == 0)
+        restart_wayland_clients(&shell_pid, &overlay_pid);
+
     char hash[65] = "";
-    file_sha256("/usr/bin/playos-shell", hash);
+    file_sha256(svc->target, hash);
     cJSON *o = response(id);
     cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "service", svc->name);
     cJSON_AddNumberToObject(r, "pid", (double)new_pid);
-    cJSON_AddStringToObject(r, "shell_sha256", hash);
+    cJSON_AddStringToObject(r, "sha256", hash);
+    if (strcmp(svc->name, "shell") == 0)
+        cJSON_AddStringToObject(r, "shell_sha256", hash);
+    if (shell_pid)
+        cJSON_AddNumberToObject(r, "shell_pid", (double)shell_pid);
+    if (overlay_pid)
+        cJSON_AddNumberToObject(r, "overlay_pid", (double)overlay_pid);
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
 }
+
 
 static void
 op_restart(client_t *c, int id, cJSON *args)
@@ -1696,17 +1778,16 @@ newest_png(char *out, size_t outsz, time_t *mtime)
     return 0;
 }
 
-static void
-op_screenshot(client_t *c, int id, cJSON *args)
+static int
+screenshot_one(int timeout, char *rel, size_t relsz, char *hash, size_t hashsz,
+               int *out_w, int *out_h, long *out_size)
 {
-    int timeout = jint(args, "timeout_ms", 3000);
     char before[256] = "", after[256];
     time_t before_mtime = 0;
     pid_t pid = find_process("playos-shell");
-    if (pid <= 0) {
-        send_error(c, id, "not_found", "shell not running");
-        return;
-    }
+    if (pid <= 0)
+        return -1;
+
     newest_png(before, sizeof(before), &before_mtime);
     kill(pid, SIGUSR1);
     int waited = 0;
@@ -1715,9 +1796,10 @@ op_screenshot(client_t *c, int id, cJSON *args)
         if (newest_png(after, sizeof(after), &mt) == 0 &&
             (before[0] == '\0' || strcmp(after, before) != 0 ||
              mt > before_mtime)) {
-            char full[512], hash[65];
+            char full[512];
             snprintf(full, sizeof(full), "/data/screenshots/%s", after);
             file_sha256(full, hash);
+
             struct stat st;
             int w = 0, h = 0;
             FILE *f = fopen(full, "rb");
@@ -1729,27 +1811,75 @@ op_screenshot(client_t *c, int id, cJSON *args)
                 }
                 fclose(f);
             }
-            if (stat(full, &st) == 0) {
-                cJSON *o = response(id);
-                cJSON *r = cJSON_CreateObject();
-                {
-                    char rel[300];
-                    snprintf(rel, sizeof(rel), "screenshots/%s", after);
-                    cJSON_AddStringToObject(r, "path", rel);
-                }
-                cJSON_AddNumberToObject(r, "size", (double)st.st_size);
-                cJSON_AddNumberToObject(r, "width", w);
-                cJSON_AddNumberToObject(r, "height", h);
-                cJSON_AddStringToObject(r, "sha256", hash);
-                cJSON_AddItemToObject(o, "result", r);
-                send_json(c, o);
-                return;
-            }
+            if (stat(full, &st) != 0)
+                return -1;
+            snprintf(rel, relsz, "screenshots/%s", after);
+            *out_w = w;
+            *out_h = h;
+            *out_size = (long)st.st_size;
+            return 0;
         }
         usleep(100 * 1000);
         waited += 100;
     }
-    send_error(c, id, "internal", "screenshot timeout");
+    return -1;
+}
+
+static void
+op_screenshot(client_t *c, int id, cJSON *args)
+{
+    int timeout = jint(args, "timeout_ms", 3000);
+    int burst = jint(args, "burst", 1);
+    int interval = jint(args, "interval_ms", 0);
+    if (burst < 1) burst = 1;
+    if (burst > 20) burst = 20;
+    if (interval < 0) interval = 0;
+    if (interval > 5000) interval = 5000;
+
+    cJSON *shots = cJSON_CreateArray();
+    char rel_first[300] = "", hash_first[65] = "";
+    int w_first = 0, h_first = 0;
+    long size_first = 0;
+
+    for (int i = 0; i < burst; i++) {
+        char rel[300], hash[65] = "";
+        int w = 0, h = 0;
+        long size = 0;
+        if (screenshot_one(timeout, rel, sizeof(rel), hash, sizeof(hash),
+                           &w, &h, &size) != 0) {
+            cJSON_Delete(shots);
+            send_error(c, id, "internal", "screenshot timeout");
+            return;
+        }
+        cJSON *shot = cJSON_CreateObject();
+        cJSON_AddStringToObject(shot, "path", rel);
+        cJSON_AddNumberToObject(shot, "size", (double)size);
+        cJSON_AddNumberToObject(shot, "width", w);
+        cJSON_AddNumberToObject(shot, "height", h);
+        cJSON_AddStringToObject(shot, "sha256", hash);
+        cJSON_AddItemToArray(shots, shot);
+        if (i == 0) {
+            snprintf(rel_first, sizeof(rel_first), "%s", rel);
+            snprintf(hash_first, sizeof(hash_first), "%s", hash);
+            w_first = w; h_first = h; size_first = size;
+        }
+        if (i + 1 < burst && interval > 0)
+            usleep((useconds_t)interval * 1000);
+    }
+
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    if (burst == 1) {
+        cJSON_AddStringToObject(r, "path", rel_first);
+        cJSON_AddNumberToObject(r, "size", (double)size_first);
+        cJSON_AddNumberToObject(r, "width", w_first);
+        cJSON_AddNumberToObject(r, "height", h_first);
+        cJSON_AddStringToObject(r, "sha256", hash_first);
+    }
+    cJSON_AddItemToObject(r, "shots", shots);
+    cJSON_AddNumberToObject(r, "burst", burst);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
 }
 
 static void
@@ -2793,6 +2923,73 @@ write_ready(void)
 }
 
 #ifndef DEVD_NO_MAIN
+static void
+beacon_send(void)
+{
+    if (g_beacon_fd < 0)
+        return;
+
+    char model[128] = "PlayOS";
+    read_file("/sys/class/dmi/id/product_name", model, sizeof(model));
+    for (size_t i = 0; i < sizeof(model) && model[i]; i++)
+        if (model[i] == '\n' || model[i] == '\r')
+            model[i] = '\0';
+    if (!model[0])
+        snprintf(model, sizeof(model), "PlayOS");
+
+    char ver[64] = "unknown", spec[64] = "unknown", shellv[64] = "unknown";
+    read_key("/etc/playos/build-info", "PLAYOS_VERSION", ver, sizeof(ver));
+    read_key("/etc/playos/build-info", "PLAYOS_SPEC_COMMIT", spec, sizeof(spec));
+    read_key("/etc/playos/build-info", "PLAYOS_SHELL_COMMIT", shellv, sizeof(shellv));
+
+    struct ifaddrs *ifa = NULL;
+    if (getifaddrs(&ifa) != 0)
+        return;
+
+    for (struct ifaddrs *p = ifa; p; p = p->ifa_next) {
+        if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET)
+            continue;
+        if (!(p->ifa_flags & IFF_UP) || (p->ifa_flags & IFF_LOOPBACK))
+            continue;
+
+        struct sockaddr_in bcast;
+        memset(&bcast, 0, sizeof(bcast));
+        bcast.sin_family = AF_INET;
+        bcast.sin_port = htons(7789);
+        if ((p->ifa_flags & IFF_BROADCAST) && p->ifa_broadaddr &&
+            p->ifa_broadaddr->sa_family == AF_INET)
+            bcast.sin_addr = ((struct sockaddr_in *)p->ifa_broadaddr)->sin_addr;
+        else
+            bcast.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+
+        char ip[64] = "";
+        struct sockaddr_in *sin = (struct sockaddr_in *)p->ifa_addr;
+        if (!inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip)))
+            continue;
+
+        cJSON *root = cJSON_CreateObject();
+        cJSON_AddNumberToObject(root, "v", 1);
+        cJSON_AddStringToObject(root, "device", "PlayOS");
+        cJSON_AddStringToObject(root, "model", model);
+        cJSON *build = cJSON_CreateObject();
+        cJSON_AddStringToObject(build, "version", ver);
+        cJSON_AddStringToObject(build, "spec", spec);
+        cJSON_AddStringToObject(build, "shell", shellv);
+        cJSON_AddItemToObject(root, "build", build);
+        cJSON_AddStringToObject(root, "ip", ip);
+        cJSON_AddNumberToObject(root, "port", g_beacon_port);
+        cJSON_AddStringToObject(root, "ifname", p->ifa_name);
+        char *txt = cJSON_PrintUnformatted(root);
+        cJSON_Delete(root);
+        if (txt) {
+            (void)sendto(g_beacon_fd, txt, strlen(txt), MSG_NOSIGNAL,
+                         (struct sockaddr *)&bcast, sizeof(bcast));
+            free(txt);
+        }
+    }
+    freeifaddrs(ifa);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2804,6 +3001,12 @@ main(int argc, char **argv)
             no_tcp = 1;
         else if (strcmp(argv[i], "--listen") == 0 && i + 1 < argc)
             listen_arg = argv[++i];
+    }
+
+    if (listen_arg) {
+        const char *colon = strrchr(listen_arg, ':');
+        if (colon && colon[1])
+            g_beacon_port = atoi(colon + 1);
     }
 
     signal(SIGTERM, on_signal);
@@ -2825,6 +3028,17 @@ main(int argc, char **argv)
     write_token();
     log_line("playos-devd starting pid=%ld", (long)getpid());
 
+    g_beacon_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (g_beacon_fd >= 0) {
+        int yes = 1;
+        setsockopt(g_beacon_fd, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes));
+        int flags = fcntl(g_beacon_fd, F_GETFL, 0);
+        if (flags >= 0)
+            fcntl(g_beacon_fd, F_SETFL, flags | O_NONBLOCK);
+    } else {
+        log_line("warn: discovery socket unavailable: %s", strerror(errno));
+    }
+
     g_unix_fd = setup_unix();
     if (g_unix_fd < 0) {
         log_line("fatal: unix socket setup failed: %s", strerror(errno));
@@ -2843,7 +3057,14 @@ main(int argc, char **argv)
     }
     write_ready();
 
+    double next_beacon = 0.0;
     while (g_running) {
+        double now_b = (double)time(NULL);
+        if (now_b >= next_beacon) {
+            beacon_send();
+            next_beacon = now_b + 2.0;
+        }
+
         /* The loopback interface can appear after init starts us. Retry the
          * optional TCP listener instead of failing for the whole boot. */
         if (!no_tcp && g_tcp_fd < 0 && (double)time(NULL) >= next_tcp_try) {
@@ -2907,6 +3128,7 @@ main(int argc, char **argv)
             client_close(&g_clients[i]);
     if (g_unix_fd >= 0) close(g_unix_fd);
     if (g_tcp_fd >= 0) close(g_tcp_fd);
+    if (g_beacon_fd >= 0) close(g_beacon_fd);
     upload_reset();
     unlink(DEVD_READY_PATH);
     log_line("playos-devd exiting");

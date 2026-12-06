@@ -77,7 +77,14 @@ run_case() {
     cp "$OVMF_VARS" "$vars" 2>/dev/null || dd if=/dev/zero of="$vars" bs=1M count=4 status=none
 
     echo "==> case $name (slot $slot, payload $bad)"
-    timeout 45 qemu-system-x86_64 \
+    (
+        for _ in 1 2 3 4 5 6; do
+            sleep 9
+            printf 'fs0:\r'
+            sleep 1
+            printf 'EFI\\BOOT\\BOOTX64.EFI\r'
+        done
+    ) | timeout 60 qemu-system-x86_64 \
         -m 256M -machine q35,accel=kvm:tcg -cpu max -smp 2 \
         -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
         -drive if=pflash,format=raw,file="$vars" \

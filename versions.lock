@@ -10,7 +10,10 @@
 # (wlroots, Mesa, gcc, musl, wayland, ...). A known-good master snapshot is
 # pinned for now; migrate to an LTS release tag at the next release cycle.
 BUILDROOT_COMMIT=d38b4915e9437c5492836914c0a0fff12b4f1031
-BUILDROOT_SOURCE=https://git.buildroot.net/buildroot
+# Upstream moved off git.buildroot.net (the old cgit answers "repository not
+# found", which broke `make setup` and therefore every CI run). The GitHub
+# mirror is official and carries the same commits; the pin below is unchanged.
+BUILDROOT_SOURCE=https://github.com/buildroot/buildroot
 
 # ── Linux kernel ──────────────────────────────────────────────────────────
 # Pinned kernel version for reproducibility. Must match BR2_KERNEL_HEADERS_*

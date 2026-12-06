@@ -56,6 +56,8 @@ PLAYOS_LOCAL_PACKAGES := playos-init playos-runtime playos-compositor playos-she
 # ── Version pins (from versions.lock) ────────────────────────────────────
 VERSIONS_LOCK := $(CURDIR)/versions.lock
 BUILDROOT_COMMIT := $(shell grep -s '^BUILDROOT_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
+BUILDROOT_SOURCE := $(shell grep -s '^BUILDROOT_SOURCE=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
+BUILDROOT_SOURCE := $(if $(BUILDROOT_SOURCE),$(BUILDROOT_SOURCE),https://github.com/buildroot/buildroot)
 PLAYOS_INIT_COMMIT := $(shell grep -s '^PLAYOS_INIT_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
 PLAYOS_COMPOSITOR_COMMIT := $(shell grep -s '^PLAYOS_COMPOSITOR_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
 PLAYOS_RUNTIME_COMMIT := $(shell grep -s '^PLAYOS_RUNTIME_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
@@ -84,7 +86,7 @@ setup: verify-pins ## Clone Buildroot, apply br2-external, check dependencies
 	@git config --global advice.detachedHead false
 	@if [ ! -d "$(BUILDROOT_DIR)" ]; then \
 		echo "==> Cloning Buildroot (shallow, 100 commits)..."; \
-		git clone --depth 100 https://git.buildroot.net/buildroot "$(BUILDROOT_DIR)"; \
+		git clone --depth 100 "$(BUILDROOT_SOURCE)" "$(BUILDROOT_DIR)"; \
 	fi
 	@if [ -n "$(BUILDROOT_COMMIT)" ]; then \
 		if ! git -C "$(BUILDROOT_DIR)" cat-file -e "$(BUILDROOT_COMMIT)^{commit}" 2>/dev/null; then \

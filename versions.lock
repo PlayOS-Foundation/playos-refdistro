@@ -20,13 +20,13 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=41a11f3a69c3bd4128be83a857d4f6705fe1f881  # S43 docs
+PLAYOS_SPEC_COMMIT=27fe21a690eba4a3148221309bb72f68be1f13ed  # S46 boot-chain A/B
 PLAYOS_PLATFORM_API_COMMIT=f0a2dc3ec9ed01b75ee8c1dccf49a65aaba037c2  # OSK text-entry API (S17)
 PLAYOS_RUNTIME_COMMIT=0325763473694fb72e527e4c475fbfc09ef5d8d3  # protocol: playos_text_v1 + overlay v2 osk
-PLAYOS_INIT_COMMIT=82feaeb59fc44735a8aa69528032a107cddb4091  # supervisor.c restored + text-entry IPC types (S17 step 3)
+PLAYOS_INIT_COMMIT=f3ec467780779368932924d3c700ac69e3f28840  # S46 selector, migration, v2 update
 PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
-PLAYOS_SHELL_COMMIT=6a3b3ea660128a29e1d20d099bccedc172734eba  # S43 virtual-pad preference
-PLAYOS_SAMPLES_COMMIT=e709f74357ba4af52fd6474fb4bbaf46d8bf1190  # touch-demo + osk-demo samples
+PLAYOS_SHELL_COMMIT=958a22e598a1bf3400cfed157a5611dca498a528  # S44 frame percentiles
+PLAYOS_SAMPLES_COMMIT=a9cbd8728cdc351e3d506377722fc720121f18ca  # touch/osk samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 
 # ── Key dependencies ──────────────────────────────────────────────────────

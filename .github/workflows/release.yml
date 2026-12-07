@@ -126,7 +126,9 @@ jobs:
 
       - name: Verify the release the way a device will
         run: |
-          bash scripts/playos-update-verify \
+          # Python, not bash: the shebang is not used when bash is named
+          # explicitly, and bash then parses the docstring as commands (CI).
+          python3 scripts/playos-update-verify \
             --manifest output/release/playos-update.json \
             --sig output/release/playos-update.json.sig \
             --bundle "output/release/playos-${{ github.ref_name }}-rog-ally-update.playosb"

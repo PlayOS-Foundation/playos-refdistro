@@ -332,7 +332,7 @@ ally-prod-usb-image: ally-production-build ## Produce prod ROG Ally USB image (n
 	# installer warns "installed systems will use the live kernel" and a
 	# production install boots with playos.live=1 on internal storage. It is
 	# also the boot payload of the release update bundle (S23.2).
-	@bash "$(SCRIPTS_DIR)/build-install-kernel.sh" ally
+	@bash "$(SCRIPTS_DIR)/build-install-kernel.sh" ally ally-production
 	@bash "$(SCRIPTS_DIR)/gen-ally-usb-image.sh" "$(ALLY_PRODUCTION_OUTPUT)" playos-ally-prod-usb.img prod
 
 .PHONY: ally-dev-flash

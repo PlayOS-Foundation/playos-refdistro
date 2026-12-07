@@ -22,12 +22,17 @@
 # newer than it, so any build that recompiled the kernel regenerates both. Set
 # FORCE=1 to rebuild unconditionally.
 #
-# Usage: scripts/build-install-kernel.sh [board]        (default: ally)
+# Usage: scripts/build-install-kernel.sh [board] [output-dir]
+#   board       board name, for br2-external/board/<board>/linux.config (default: ally)
+#   output-dir  build output directory under output/, e.g. ally-production.
+#               Defaults to the board name; the production target needs this
+#               because it builds into output/ally-production.
 set -e
 
 BOARD=${1:-ally}
+OUTPUT_NAME=${2:-$BOARD}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT="$ROOT/output/$BOARD"
+OUT="$ROOT/output/$OUTPUT_NAME"
 IMAGES="$OUT/images"
 BUILDROOT="$ROOT/buildroot"
 KCONFIG="$ROOT/br2-external/board/$BOARD/linux.config"

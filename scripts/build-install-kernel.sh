@@ -52,6 +52,10 @@ if [ -z "$FORCE" ] && [ -f "$STAMP" ] &&
     exit 0
 fi
 
+# The at-rest value must be the live kernel. A build interrupted mid-swap (or an
+# accidental `git commit -a` during one) can leave the installed variant behind,
+# which would then be duplicated by the append path below.
+sed -i 's/playos\.installed=1/playos.live=1/' "$KCONFIG"
 cp "$KCONFIG" "$KCONFIG.saved"
 if grep -q 'playos\.live=1' "$KCONFIG"; then
     sed -i 's/playos\.live=1/playos.installed=1/' "$KCONFIG"

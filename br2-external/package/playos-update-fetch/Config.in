@@ -1,0 +1,9 @@
+config BR2_PACKAGE_PLAYOS_UPDATE_FETCH
+	bool "playos-update-fetch (internet update helper)"
+	depends on BR2_PACKAGE_PLAYOS_INIT
+	select BR2_PACKAGE_LIBCURL
+	select BR2_PACKAGE_CA_CERTIFICATES
+	help
+	  Downloads the update manifest and the signed bundle for init, which owns
+	  verification, staging and apply (Sprint 23.3). Kept out of PID 1 so a
+	  slow network can never stall supervision.

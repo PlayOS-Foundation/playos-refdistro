@@ -131,3 +131,6 @@ BR2_TARGET_LOCALTIME="Etc/UTC"
 
 # Sprint 23.2: release channel baked into /etc/playos/build-info
 BR2_TARGET_PLAYOS_CHANNEL="prod"
+
+# Internet updates: the only HTTP client in the image (S23.3)
+BR2_PACKAGE_PLAYOS_UPDATE_FETCH=y

@@ -1,6 +1,6 @@
 # AGENTS.md — playos-refdistro
 
-> **Implementation status:** 🟡 Sprints 0-7 Integrated; Sprint 10 installer wired — Build infrastructure complete. Packaged components: `playos-init`, `playos-compositor` (v0.4.0), `playos-platform-api` (0.3.0), `playos-shell` (Sprint 5.5), the trusted in-game overlay (`playos-overlay`, Sprint 7, built from `src/playos-overlay/`), and the standalone installer (`playos-installer`, Sprint 10, built from `src/playos-installer/`). wlroots 0.20 is versioned by the pinned Buildroot snapshot. Ally, installer, and QEMU defconfigs are provided. IPC sources live in the `playos-init` repo (cloned to `src/playos-init/ipc/` by `make setup`).
+> **Implementation status:** 🟡 Sprints 0-7 Integrated; Sprint 10 installer wired — Build infrastructure complete. Packaged components: `playos-init`, `playos-compositor` (v0.4.0), `playos-platform-api` (0.3.0), `playos-shell` (Sprint 5.5), the trusted in-game overlay (`playos-overlay`, Sprint 7, built from `src/playos-overlay/`), the standalone installer (`playos-installer`, Sprint 10, built from `src/playos-installer/`), and the update fetch helper (`playos-update-fetch`, Sprint 23.3, built from `src/playos-update-fetch/`). wlroots 0.20 is versioned by the pinned Buildroot snapshot. Ally, installer, and QEMU defconfigs are provided. IPC sources live in the `playos-init` repo (cloned to `src/playos-init/ipc/` by `make setup`).
 
 This repository is the **reference distribution** — the Buildroot `br2-external` tree that assembles all PlayOS components into a bootable, immutable system image for the ASUS ROG Ally (and QEMU for development). This is where the OS image is built. With two deliberate exceptions, no C code lives here: the trusted in-game overlay client (`src/playos-overlay/`, Sprint 7) and the standalone installer (`src/playos-installer/`, Sprint 10) are reference-distro-specific and are built from source in this repo.
 
@@ -19,9 +19,11 @@ Makefile                        ← Developer command surface (make setup / qemu
 versions.lock                   ← Pinned commit SHAs for all components
 src/
 └── playos-installer/           ← Sprint 10 installer C source (in-repo exception)
+└── playos-update-fetch/        ← Sprint 23.3 HTTP fetch helper (in-repo exception)
 scripts/
 ├── gen-ally-usb-image.sh       ← ROG Ally live+installer USB image assembly (S13.7)
-└── gen-intel-usb-image.sh      ← Intel live+installer USB image assembly (S13.7)
+├── gen-intel-usb-image.sh      ← Intel live+installer USB image assembly (S13.7)
+└── qemu-update-check.sh        ← Sprint 23.3 fetch helper harness (host + rootfs)
 br2-external/
 ├── external.desc               ← br2-external name and description
 ├── Config.in                   ← Top-level Kconfig menu
@@ -140,7 +142,7 @@ Live USB and installer USB keep the compact 3-partition layout (ESP, `playos-a` 
 
 ## What NOT to Do
 
-- **Do not add C source code here** — all source lives in the component repos. Exceptions: `src/playos-overlay/` holds the trusted in-game overlay client source (Sprint 7), and `src/playos-installer/` holds the standalone installer source (Sprint 10); both are reference-distro-specific and built here rather than as standalone component repos.
+- **Do not add C source code here** — all source lives in the component repos. Exceptions: `src/playos-overlay/` holds the trusted in-game overlay client source (Sprint 7), `src/playos-installer/` holds the standalone installer source (Sprint 10), and `src/playos-update-fetch/` holds the internet update helper (Sprint 23.3); all three are reference-distro-specific and built here rather than as standalone component repos.
 - **Do not commit build output** (`output/`, `dl/` except for the lock file) — `.gitignore` covers this.
 - **Do not hardcode `/dev/dri/card0`** anywhere — GPU discovery is done by `playos-init` via PCI enumeration (ADR-0008).
 - **Do not add BusyBox applets to the production `ally` defconfig** — production image has no shell, no SSH, no debug tools (see `security-model.md`). BusyBox is currently present in the dev/installer `ally` defconfig (Sprint 11.6); the *production* defconfig (Sprint 12) must exclude it. Note `playos-init`, not BusyBox, is PID 1.

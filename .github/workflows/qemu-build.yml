@@ -15,6 +15,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Compute cache keys
+        id: pins
+        uses: ./.github/actions/compute-pins
+
       - name: Verify version pins
         run: |
           bash scripts/verify-versions.sh versions.lock
@@ -31,7 +35,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: buildroot/dl
-          key: ${{ runner.os }}-buildroot-dl-${{ hashFiles('versions.lock') }}
+          key: ${{ runner.os }}-buildroot-dl-${{ steps.pins.outputs.buildroot }}
           restore-keys: |
             ${{ runner.os }}-buildroot-dl-
 
@@ -39,7 +43,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: output/qemu/host
-          key: ${{ runner.os }}-host-qemu-${{ hashFiles('versions.lock') }}
+          key: ${{ runner.os }}-host-qemu-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_qemu_x86_64_defconfig') }}
           restore-keys: |
             ${{ runner.os }}-host-qemu-
 

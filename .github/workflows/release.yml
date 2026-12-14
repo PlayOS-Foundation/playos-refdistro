@@ -21,6 +21,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Compute cache keys
+        id: pins
+        uses: ./.github/actions/compute-pins
+
       - name: Verify version pins
         run: |
           bash scripts/verify-versions.sh versions.lock
@@ -38,7 +42,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: buildroot/dl
-          key: ${{ runner.os }}-buildroot-dl-${{ hashFiles('versions.lock') }}
+          key: ${{ runner.os }}-buildroot-dl-${{ steps.pins.outputs.buildroot }}
           restore-keys: |
             ${{ runner.os }}-buildroot-dl-
 
@@ -46,7 +50,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: output/ally-production/host
-          key: ${{ runner.os }}-host-ally-production-${{ hashFiles('versions.lock') }}
+          key: ${{ runner.os }}-host-ally-production-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_ally_production_defconfig') }}
           restore-keys: |
             ${{ runner.os }}-host-ally-production-
 

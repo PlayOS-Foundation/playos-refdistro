@@ -1,0 +1,30 @@
+name: Compute cache keys
+description: >
+  Derive stable Actions cache keys from the reproducibility pins. Component
+  SHAs must not invalidate the Buildroot download or host-toolchain caches;
+  only the Buildroot/kernel pins (and the target defconfig) should.
+
+outputs:
+  buildroot:
+    description: Buildroot commit from versions.lock
+    value: ${{ steps.read.outputs.buildroot }}
+  toolchain:
+    description: Hash of the Buildroot/kernel pins
+    value: ${{ steps.read.outputs.toolchain }}
+
+runs:
+  using: composite
+  steps:
+    - id: read
+      shell: bash
+      run: |
+        set -euo pipefail
+        br=$(sed -n 's/^BUILDROOT_COMMIT=\([0-9a-f]*\).*/\1/p' versions.lock)
+        tc=$(grep -E '^(BUILDROOT_COMMIT|LINUX_VERSION|LINUX_SHA256)=' versions.lock \
+             | sha256sum | cut -c1-16)
+        if [ -z "$br" ]; then
+          echo "::error::BUILDROOT_COMMIT missing from versions.lock"
+          exit 1
+        fi
+        echo "buildroot=$br" >> "$GITHUB_OUTPUT"
+        echo "toolchain=$tc" >> "$GITHUB_OUTPUT"

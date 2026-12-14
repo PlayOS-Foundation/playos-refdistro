@@ -197,6 +197,11 @@ qemu-pivot-check: ## Verify A/B slot pivot + forced rollback in QEMU
 	@echo "==> Running A/B pivot + rollback check in QEMU..."
 	@bash "$(SCRIPTS_DIR)/qemu-pivot-check.sh"
 
+.PHONY: qemu-update-e2e
+qemu-update-e2e: ## Exercise Check -> Download against a local HTTP server in QEMU
+	@echo "==> Running internet-update E2E in QEMU..."
+	@bash "$(SCRIPTS_DIR)/qemu-update-e2e.sh"
+
 # ── ROG Ally targets ─────────────────────────────────────────────────────
 .PHONY: ally-config
 ally-config: ## Open menuconfig for ROG Ally target

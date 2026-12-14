@@ -35,14 +35,47 @@ mount -o bind "$DATA_SSH" "$ROOT_SSH" 2>/dev/null || \
     log "bind mount $DATA_SSH -> $ROOT_SSH failed (continuing)"
 
 # Generate persistent host keys on /data so the server fingerprint is stable
-# across reboots.
-if [ ! -s "$DATA_SSH/dropbear_rsa_host_key" ]; then
-    dropbearkey -t rsa -f "$DATA_SSH/dropbear_rsa_host_key" >> "$LOG" 2>&1 || \
-        log "RSA host key generation failed"
+# across reboots. ed25519 first: it is fast, so SSH comes up even when RSA key
+# generation stalls (entropy-poor or emulated guests). A failed generator can
+# leave a zero-byte file; passing that to dropbear -r makes it exit, so drop
+# unusable keys and start with whatever is valid.
+usable_key() {
+    [ -s "$1" ]
+}
+
+if [ -e "$DATA_SSH/dropbear_ed25519_host_key" ] && \
+   ! usable_key "$DATA_SSH/dropbear_ed25519_host_key"; then
+    rm -f "$DATA_SSH/dropbear_ed25519_host_key"
 fi
-if [ ! -s "$DATA_SSH/dropbear_ed25519_host_key" ]; then
-    dropbearkey -t ed25519 -f "$DATA_SSH/dropbear_ed25519_host_key" >> "$LOG" 2>&1 || \
+if ! usable_key "$DATA_SSH/dropbear_ed25519_host_key"; then
+    if ! dropbearkey -t ed25519 -f "$DATA_SSH/dropbear_ed25519_host_key" >> "$LOG" 2>&1; then
         log "ed25519 host key generation failed"
+    fi
+    usable_key "$DATA_SSH/dropbear_ed25519_host_key" || \
+        rm -f "$DATA_SSH/dropbear_ed25519_host_key"
+fi
+
+if [ -e "$DATA_SSH/dropbear_rsa_host_key" ] && \
+   ! usable_key "$DATA_SSH/dropbear_rsa_host_key"; then
+    rm -f "$DATA_SSH/dropbear_rsa_host_key"
+fi
+if ! usable_key "$DATA_SSH/dropbear_rsa_host_key"; then
+    if ! timeout 20 dropbearkey -t rsa -f "$DATA_SSH/dropbear_rsa_host_key" >> "$LOG" 2>&1; then
+        log "RSA host key generation failed or timed out"
+    fi
+    usable_key "$DATA_SSH/dropbear_rsa_host_key" || \
+        rm -f "$DATA_SSH/dropbear_rsa_host_key"
+fi
+
+# Build the dropbear argument list from the keys that actually exist.
+set -- -F -E -R
+[ -s "$DATA_SSH/dropbear_rsa_host_key" ] && \
+    set -- "$@" -r "$DATA_SSH/dropbear_rsa_host_key"
+[ -s "$DATA_SSH/dropbear_ed25519_host_key" ] && \
+    set -- "$@" -r "$DATA_SSH/dropbear_ed25519_host_key"
+if [ "$#" -le 3 ]; then
+    log "no usable host key — SSH unavailable"
+    exit 1
 fi
 
 # Bring up wired Ethernet (USB-C dock/dongle) and obtain an IPv4 address.
@@ -89,9 +122,7 @@ done
 
 if [ -z "$WIRED" ]; then
     log "no wired interface found — starting dropbear (loopback only)"
-    exec /usr/sbin/dropbear -F -E -R \
-        -r "$DATA_SSH/dropbear_rsa_host_key" \
-        -r "$DATA_SSH/dropbear_ed25519_host_key" >> "$LOG" 2>&1
+    exec /usr/sbin/dropbear "$@" >> "$LOG" 2>&1
 fi
 
 # udhcpc keeps running in the background and applies the lease via its default
@@ -119,6 +150,4 @@ done
 } >> "$LOG" 2>&1
 
 log "starting dropbear with host keys from $DATA_SSH"
-exec /usr/sbin/dropbear -F -E -R \
-    -r "$DATA_SSH/dropbear_rsa_host_key" \
-    -r "$DATA_SSH/dropbear_ed25519_host_key" >> "$LOG" 2>&1
+exec /usr/sbin/dropbear "$@" >> "$LOG" 2>&1

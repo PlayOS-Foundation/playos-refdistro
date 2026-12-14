@@ -47,8 +47,58 @@ jobs:
             ${{ runner.os }}-host-ally-dev-
 
       - name: Build Ally dev USB image
+        env:
+          # Strip the dev- prefix: init compares plain MAJOR.MINOR.PATCH
+          # (version.c), and the image and manifest must carry the same
+          # comparable version or the dev channel reports same_or_older.
+          PLAYOS_RELEASE_VERSION: ${{ github.ref_name }}
         run: |
+          export PLAYOS_RELEASE_VERSION="${PLAYOS_RELEASE_VERSION#dev-}"
           make ally-dev-usb-image
+
+      - name: Build dev update bundle and signed manifest (S23.4)
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#dev-}"
+          mkdir -p output/release
+          BUNDLE="output/release/playos-dev-rog-ally-update.playosb"
+          bash scripts/create-update-bundle.sh \
+            output/ally/images/rootfs.squashfs \
+            "$VERSION" \
+            "$BUNDLE" \
+            output/ally/images/bzImage.install
+
+          if ! grep -aq '"format":"playosb-3"' "$BUNDLE"; then
+            echo "::error::$BUNDLE is not playosb-3"
+            exit 1
+          fi
+          if ! grep -aq '"sig_alg":"ed25519"' "$BUNDLE"; then
+            echo "::error::$BUNDLE is not Ed25519-signed"
+            exit 1
+          fi
+
+          # Fixed asset name: the dev channel manifest always points here.
+          URL="https://github.com/${{ github.repository }}/releases/download/dev-latest/playos-dev-rog-ally-update.playosb"
+          bash scripts/write-update-manifest.sh \
+            "$BUNDLE" "$VERSION" dev "$URL" \
+            output/release/playos-update.json
+          bash scripts/sign-update-manifest.sh output/release/playos-update.json
+
+          python3 scripts/playos-update-verify \
+            --manifest output/release/playos-update.json \
+            --sig output/release/playos-update.json.sig \
+            --bundle "$BUNDLE"
+
+      - name: Upload dev update assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: ally-dev-update
+          path: |
+            output/release/playos-update.json
+            output/release/playos-update.json.sig
+            output/release/playos-dev-rog-ally-update.playosb
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Compress image
         run: |
@@ -196,6 +246,33 @@ jobs:
           cd artifacts
           find . -name '*.img.xz' -exec sha256sum {} + > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: Publish dev update channel (dev-latest)
+        # A manual run is a dry run (no tag, no channel update). Only dev-v* pushes
+        # may move the fixed dev channel.
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ASSET_DIR="artifacts/ally-dev-update"
+          test -f "$ASSET_DIR/playos-update.json"
+          test -f "$ASSET_DIR/playos-dev-rog-ally-update.playosb"
+
+          # A fixed-name prerelease carries the dev channel assets, so the
+          # manifest URL never changes between dev builds (S23.4). Being a
+          # prerelease keeps it out of GitHub's "latest" pointer.
+          if ! gh release view dev-latest >/dev/null 2>&1; then
+            gh release create dev-latest \
+              --title "PlayOS dev update channel" \
+              --prerelease \
+              --notes "Fixed-name assets for the PlayOS dev update channel (Sprint 23.4). Updated by dev-release.yml."
+          fi
+          gh release upload dev-latest \
+            "$ASSET_DIR/playos-update.json" \
+            "$ASSET_DIR/playos-update.json.sig" \
+            "$ASSET_DIR/playos-dev-rog-ally-update.playosb" \
+            --clobber
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

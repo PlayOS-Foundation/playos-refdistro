@@ -202,6 +202,11 @@ qemu-update-e2e: ## Exercise Check -> Download against a local HTTP server in QE
 	@echo "==> Running internet-update E2E in QEMU..."
 	@bash "$(SCRIPTS_DIR)/qemu-update-e2e.sh"
 
+.PHONY: qemu-shell-update-e2e
+qemu-shell-update-e2e: ## Drive the shell's update flow with devd virtual input in QEMU
+	@echo "==> Running shell-driven update E2E in QEMU..."
+	@bash "$(SCRIPTS_DIR)/qemu-update-e2e.sh" --shell --timeout 1200
+
 # ── ROG Ally targets ─────────────────────────────────────────────────────
 .PHONY: ally-config
 ally-config: ## Open menuconfig for ROG Ally target

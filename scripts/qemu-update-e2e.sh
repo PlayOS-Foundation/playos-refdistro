@@ -32,15 +32,18 @@ OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
 OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
 
 KEEP=0
+SHELL_MODE=0
 TIMEOUT=300
 SSH_WAIT="${SSH_WAIT:-300}"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --keep) KEEP=1; shift ;;
+        --shell) SHELL_MODE=1; shift ;;
         --timeout) TIMEOUT="${2:-300}"; shift 2 ;;
         --timeout=*) TIMEOUT="${1#*=}"; shift ;;
         -h|--help)
-            echo "Usage: $0 [--keep] [--timeout SECONDS]"
+            echo "Usage: $0 [--keep] [--shell] [--timeout SECONDS]"
+            echo "  --shell  drive the real shell (devd virtual gamepad) instead of the IPC probe"
             echo "Environment: SSH_WAIT=SECONDS (default 300), QEMU_OUTPUT"
             exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -133,6 +136,25 @@ bash "$REPO_ROOT/scripts/write-update-manifest.sh" \
 bash "$REPO_ROOT/scripts/sign-update-manifest.sh" "$WWW/bad/playos-update.json" >/dev/null
 ok "prod-channel manifest signed (negative fixture)"
 
+# Tampered bundle: the manifest is signed, but its sha256 does not match the
+# bytes served. Init must reject the download with checksum_mismatch.
+mkdir -p "$WWW/tamper"
+head -c 4096 /dev/urandom > "$WWW/tamper-bundle.playosb"
+bash "$REPO_ROOT/scripts/write-update-manifest.sh" \
+    "$WWW/tamper-bundle.playosb" "9.9.10" dev "$BASE/tamper-bundle.playosb" \
+    "$WWW/tamper/playos-update.json" >/dev/null
+python3 - "$WWW/tamper/playos-update.json" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r'"bundle_sha256":"[0-9a-f]{64}"',
+           '"bundle_sha256":"' + '0' * 64 + '"', s)
+open(p, 'w').write(s)
+PY
+bash "$REPO_ROOT/scripts/sign-update-manifest.sh" \
+    "$WWW/tamper/playos-update.json" >/dev/null
+ok "tampered-bundle manifest signed (tamper fixture)"
+
 cat > "$WORK/serve_http.py" <<'PY'
 import http.server, os, re, socketserver, sys
 root, port, logfile = sys.argv[1], int(sys.argv[2]), sys.argv[3]
@@ -192,6 +214,11 @@ DATA_ROOT="$WORK/data-root"
 mkdir -p "$DATA_ROOT/config" "$DATA_ROOT/ssh" "$DATA_ROOT/log" "$DATA_ROOT/updates"
 printf '%s\n' "$BASE/playos-update.json" > "$DATA_ROOT/config/update-url"
 : > "$DATA_ROOT/config/allow-http-update"
+if [[ "$SHELL_MODE" == "1" ]]; then
+    # Dev-only start screen: open the System column directly. QEMU TCG renders
+    # at ~0.1 fps, so D-pad navigation takes too long to be reliable.
+    printf 'system\n' > "$DATA_ROOT/config/shell-debug-screen"
+fi
 
 ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
 cp "$WORK/id_ed25519.pub" "$DATA_ROOT/ssh/authorized_keys"
@@ -210,6 +237,7 @@ debugfs -w -R "sif /ssh/authorized_keys mode 0100600" "$DISK" >/dev/null 2>&1
 ok "data disk prepared (label playos-data)"
 
 # ── Probe (cross-built for the guest) ──────────────────────────────
+if [[ "$SHELL_MODE" != "1" ]]; then
 step "probe build"
 cat > "$WORK/probe.c" <<'PROBE'
 #define _GNU_SOURCE
@@ -391,6 +419,7 @@ PROBE
     "$WORK/probe.c" "$IPC_DIR/ipc_framing.c" "$IPC_DIR/ipc_client.c" \
     -o "$WORK/playos-update-probe"
 ok "probe built with $CC"
+fi
 
 # ── Boot the guest ─────────────────────────────────────────────────
 step "boot"
@@ -404,6 +433,11 @@ PY
 )"
 cp "$OVMF_VARS" "$WORK/OVMF_VARS.fd" 2>/dev/null || \
     dd if=/dev/zero of="$WORK/OVMF_VARS.fd" bs=1M count=4 status=none
+
+APPEND="console=ttyS0,115200n8 earlyprintk=serial,ttyS0,115200n8 quiet"
+if [[ "$SHELL_MODE" != "1" ]]; then
+    APPEND+=" playos.noshell=1"
+fi
 
 timeout "$TIMEOUT" qemu-system-x86_64 \
     -m 512M \
@@ -419,7 +453,7 @@ timeout "$TIMEOUT" qemu-system-x86_64 \
     -netdev user,id=n0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22 \
     -device virtio-net-pci,netdev=n0 \
     -device virtio-rng-pci \
-    -append "console=ttyS0,115200n8 earlyprintk=serial,ttyS0,115200n8 quiet playos.noshell=1" \
+    -append "$APPEND" \
     -serial "file:$WORK/serial.log" \
     -display none \
     -no-reboot \
@@ -462,6 +496,194 @@ else
     bad "guest has no default route (update preconditions would fail)"
 fi
 
+# ── Shell-driven path (T4) ─────────────────────────────────────────
+if [[ "$SHELL_MODE" == "1" ]]; then
+    step "wait for the shell"
+    for _ in $(seq 1 60); do
+        guest "pidof playos-shell >/dev/null" >/dev/null 2>&1 && break
+        sleep 1
+    done
+    if guest "pidof playos-shell >/dev/null"; then
+        ok "playos-shell running"
+    else
+        bad "playos-shell did not start"
+    fi
+
+    # The CLI reads the per-boot token over SSH and tunnels to devd:7788.
+    DEV="$WORKSPACE/playos-tools/tools/playos-dev/playos_dev.py"
+    : > "$WORK/known_hosts"
+    dev() {
+        python3 "$DEV" --host 127.0.0.1 --ssh-port "$SSH_PORT" \
+            --ssh-known-hosts "$WORK/known_hosts" \
+            --ssh-option "IdentityFile=$WORK/id_ed25519" "$@"
+    }
+    # QEMU TCG renders the shell at ~0.1 fps, so a short tap happens entirely
+    # between two evdev polls. Hold the button across several frames; A and B
+    # are edge-triggered so holding them cannot repeat the action.
+    hold_button() { # hold_button SOUTH|EAST [seconds]
+        local code="$1" secs="${2:-30}" step json
+        json='[{"event":"button","code":"'"$code"'","value":1}'
+        for ((step = 0; step < secs; step += 10)); do
+            json+=',{"op":"wait","ms":10000}'
+        done
+        json+=',{"event":"button","code":"'"$code"'","value":0}]'
+        printf '{"steps":%s}\n' "$json" > "$WORK/seq.json"
+        dev seq "$WORK/seq.json" >/dev/null 2>&1 || true
+    }
+    press_until_log() { # press_until_log <code> <pattern> [attempts]
+        local code="$1" pat="$2" attempts="${3:-3}" a
+        for ((a = 0; a < attempts; a++)); do
+            hold_button "$code" 20
+            if wait_shell_log "$pat" 60; then
+                return 0
+            fi
+        done
+        return 1
+    }
+    wait_shell_log() { # wait_shell_log <pattern> [seconds]
+        local pat="$1" secs="${2:-30}" i
+        for ((i = 0; i < secs * 5; i++)); do
+            if guest "grep -aq '$pat' /data/log/shell-stderr.log" 2>/dev/null; then
+                return 0
+            fi
+            sleep 0.2
+        done
+        return 1
+    }
+
+    step "devd virtual gamepad"
+    attached=0
+    for _ in $(seq 1 30); do
+        if dev input attach >/dev/null 2>&1; then
+            attached=1
+            break
+        fi
+        sleep 1
+    done
+    if [[ "$attached" == "1" ]]; then
+        ok "virtual gamepad attached"
+    else
+        bad "devd input attach failed (uinput missing or devd down)"
+    fi
+
+    # A press delivered before the shell has opened the event node is never
+    # seen; wait for the shell's own "gamepad appeared" line first.
+    opened=0
+    for _ in $(seq 1 60); do
+        if guest "grep -aq 'gamepad appeared' /data/log/shell-stderr.log" 2>/dev/null; then
+            opened=1
+            break
+        fi
+        sleep 1
+    done
+    if [[ "$opened" == "1" ]]; then
+        ok "shell opened the virtual gamepad"
+    else
+        bad "shell never opened the virtual gamepad"
+    fi
+    sleep 2
+
+    step "check from the System column"
+    if press_until_log SOUTH 'update check: update_available' 3; then
+        ok "shell check -> update_available"
+    else
+        bad "shell did not log update_available"
+    fi
+
+    step "download from the modal"
+    if press_until_log SOUTH 'update downloaded' 3; then
+        ok "shell download completed"
+    else
+        bad "shell did not log update downloaded"
+    fi
+    grep -q '^playos-update.json$' "$WORK/http.log" \
+        && ok "manifest fetched by the shell-driven check" \
+        || bad "HTTP log does not show the manifest fetch"
+    grep -q '^playos-9.9.9.playosb$' "$WORK/http.log" \
+        && ok "bundle fetched by the shell" || bad "bundle was not fetched"
+    guest "test -f /data/updates/9.9.9.playosb" \
+        && ok "bundle staged under /data/updates" || bad "staged bundle missing"
+
+    step "screenshot the staged modal"
+    BEFORE_SHOT=$(guest 'ls -t /data/screenshots/*.png 2>/dev/null | head -1' || true)
+    guest 'kill -USR1 $(pidof playos-shell)' >/dev/null 2>&1 || true
+    SHOT=""
+    for _ in $(seq 1 120); do
+        SHOT=$(guest 'ls -t /data/screenshots/*.png 2>/dev/null | head -1' || true)
+        if [[ -n "$SHOT" && "$SHOT" != "$BEFORE_SHOT" ]]; then
+            break
+        fi
+        SHOT=""
+        sleep 1
+    done
+    if [[ -n "$SHOT" ]]; then
+        guest "cat '$SHOT'" > "$WORK/shell.png"
+        if file "$WORK/shell.png" | grep -q 'PNG image'; then
+            ok "screenshot captured ($(wc -c < "$WORK/shell.png") bytes)"
+            if command -v tesseract >/dev/null 2>&1; then
+                echo "--- screenshot OCR (advisory) ---"
+                tesseract "$WORK/shell.png" stdout 2>/dev/null | sed '/^$/d' | head -8 || true
+            fi
+        else
+            bad "screenshot is not a PNG"
+        fi
+    else
+        bad "no screenshot produced"
+    fi
+
+    step "negative path through the shell"
+    guest "printf '%s\n' '$BASE/bad/playos-update.json' > /data/config/update-url"
+    # Restart the shell for a clean IDLE phase on the System column: pressing B
+    # to close a staged modal is racy at 0.1 fps, while A on a staged modal
+    # would apply. A fresh shell starts with no modal and the debug screen.
+    old_pid=$(guest 'pidof playos-shell' 2>/dev/null || echo 0)
+    guest 'kill $(pidof playos-shell)' >/dev/null 2>&1 || true
+    new_pid=0
+    for _ in $(seq 1 60); do
+        new_pid=$(guest 'pidof playos-shell' 2>/dev/null || echo 0)
+        if [[ -n "$new_pid" && "$new_pid" != "$old_pid" ]]; then
+            break
+        fi
+        sleep 1
+    done
+    if [[ -n "$new_pid" && "$new_pid" != "$old_pid" ]]; then
+        ok "shell restarted for the negative case (pid $old_pid -> $new_pid)"
+    else
+        bad "shell did not restart"
+    fi
+    sleep 5
+    if press_until_log SOUTH 'update check: error channel_mismatch' 3; then
+        ok "wrong-channel manifest rendered by the shell"
+    else
+        bad "shell did not log channel_mismatch"
+    fi
+
+    step "tampered bundle through the shell"
+    guest "printf '%s\n' '$BASE/tamper/playos-update.json' > /data/config/update-url"
+    old_pid=$(guest 'pidof playos-shell' 2>/dev/null || echo 0)
+    guest 'kill $(pidof playos-shell)' >/dev/null 2>&1 || true
+    new_pid=0
+    for _ in $(seq 1 60); do
+        new_pid=$(guest 'pidof playos-shell' 2>/dev/null || echo 0)
+        if [[ -n "$new_pid" && "$new_pid" != "$old_pid" ]]; then
+            break
+        fi
+        sleep 1
+    done
+    sleep 5
+    if press_until_log SOUTH 'update check: update_available' 3; then
+        ok "tampered-bundle manifest check -> update_available"
+    else
+        bad "shell did not offer the tampered-bundle version"
+    fi
+    if press_until_log SOUTH 'async: update error (checksum_mismatch)' 3; then
+        ok "tampered bundle rejected (checksum_mismatch)"
+    else
+        bad "shell did not log checksum_mismatch"
+    fi
+    guest "test ! -f /data/updates/9.9.10.playosb" \
+        && ok "tampered bundle not staged" || bad "tampered bundle was staged"
+else
 # ── Positive path ──────────────────────────────────────────────────
 step "check + download"
 # Busybox has no sftp-server, so stream the probe over ssh instead of scp.
@@ -498,6 +720,7 @@ printf '%s\n' "$NEG_OUT"
 grep -q 'RESULT status=error reason=channel_mismatch' <<<"$NEG_OUT" \
     && ok "wrong-channel manifest -> channel_mismatch" \
     || bad "expected channel_mismatch"
+fi
 
 # ── Guest log on failure ───────────────────────────────────────────
 if [[ "$fail" -ne 0 ]]; then

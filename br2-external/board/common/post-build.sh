@@ -30,6 +30,12 @@ lock_value() {
     sed -n "s/^$1=\([^#[:space:]]*\).*/\1/p" "$LOCK"
 }
 
+# The running system mounts the ESP at /EFI after the pivot. The mount point
+# must exist in the read-only rootfs; a clean CI build had no EFI directory,
+# so the post-pivot mount failed and updates could not read boot.json (S23.4,
+# 2026-12-14 device finding).
+mkdir -p "$TARGET_DIR/EFI"
+
 mkdir -p "$TARGET_DIR/etc/playos"
 {
     printf 'PLAYOS_VERSION=%s\n' "$VERSION"

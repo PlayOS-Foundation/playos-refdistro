@@ -23,12 +23,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=9f0b3bded15c1295c167336b77102f8252211bf2  # S23.4 close-out
-PLAYOS_PLATFORM_API_COMMIT=a058d0a8cf76ce3f15e88b064cd7639dcf624174  # OSK/touch API + stub header fix
-PLAYOS_RUNTIME_COMMIT=baa189867945f5ab3e2b4d0f242e9aa81704d640  # S23.4 optional check URL + apply reason
-PLAYOS_INIT_COMMIT=91e9752a0f728dccae80fbd7b4fd6132d4ba610c  # S23.4 safe apply + ESP mount
+PLAYOS_SPEC_COMMIT=b07b990fd6a4af5e582605f8f7243eb35e676aad  # S23.4 close-out
+PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profile-aware storage paths + helpers
+PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
+PLAYOS_INIT_COMMIT=c01be5fd7f3489cdde2cee2e85e9023b012e9152  # S21 local user profiles + migration + sandbox
 PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
-PLAYOS_SHELL_COMMIT=b8ebc05f7c1b176472e8020603f5de67ca4bfa17  # S23.4 update flow
+PLAYOS_SHELL_COMMIT=0327753dd6ab2a7b120543712052f0ad86274f79  # S21 user picker + profile settings/screenshots
 PLAYOS_SAMPLES_COMMIT=a9cbd8728cdc351e3d506377722fc720121f18ca  # touch/osk samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

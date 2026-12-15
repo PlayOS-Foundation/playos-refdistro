@@ -85,8 +85,8 @@ limit (no PIN/age/account restriction).
   `PLAYOS_PROFILE_ID` / `PLAYOS_SAVE_PATH`; use `/data/profiles/<id>/saves/<game-id>` when
   inspecting (a game can only write its active profile's path — Landlock denies others).
 - **Settings split:** `/data/config/settings.json` holds system keys (`hdmi_mode`,
-  `time_zone`); per-user keys (`theme`, `accent`, `status_bar`, `screenshot`,
-  `reduce_motion`, `ui_sounds`, `favorites`) live in
+  `time_zone`, `brightness`, `volume`); per-user keys (`theme`, `accent`, `status_bar`,
+  `screenshot`, `reduce_motion`, `ui_sounds`, `favorites`) live in
   `/data/profiles/<id>/settings/settings.json`. `playos-dev config get/set` targets the
   active profile (except `hdmi_mode`, which is system-wide).
 - **devd awareness:** `status` reports `profile {id, name, color, guest}`; `doctor` includes

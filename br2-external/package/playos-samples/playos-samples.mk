@@ -86,6 +86,11 @@ define PLAYOS_SAMPLES_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 \
 		-o $(@D)/osk-demo/bin/game $(@D)/osk-demo/src/main.c \
 		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
+
+	mkdir -p $(@D)/metracker/bin
+	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 -I$(@D)/metracker/vendor \
+		-o $(@D)/metracker/bin/game $(@D)/metracker/src/main.c \
+		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
 endef
 
 # Install each sample into the read-only library seed location. playos-init
@@ -219,6 +224,19 @@ define PLAYOS_SAMPLES_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-osk/manifest.json
 	$(INSTALL) -D -m 0644 $(@D)/osk-demo/assets/icon.png \
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-osk/assets/icon.png
+
+	$(INSTALL) -D -m 0755 $(@D)/metracker/bin/game \
+		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/bin/game
+	$(INSTALL) -D -m 0644 $(@D)/metracker/manifest.json \
+		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/manifest.json
+	$(INSTALL) -D -m 0644 $(@D)/metracker/assets/icon.png \
+		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/assets/icon.png
+	$(INSTALL) -D -m 0644 $(@D)/metracker/resources/mods/demo.mod \
+		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/resources/mods/demo.mod
+	$(INSTALL) -D -m 0644 $(@D)/metracker/resources/mods/the_cure_for_sanity.mod \
+		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/resources/mods/the_cure_for_sanity.mod
+	$(INSTALL) -D -m 0644 $(@D)/metracker/resources/mods/axelf.mod \
+		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/resources/mods/axelf.mod
 endef
 
 $(eval $(generic-package))

@@ -37,6 +37,9 @@ mkdir -p "$SDK/include/playos" "$SDK/lib" "$SDK/toolchain/bin" "$SDK/toolchain/$
 cp "$SYSROOT/usr/include/playos/"*.h "$SDK/include/playos/"
 if [ -f "$SYSROOT/usr/include/raylib.h" ]; then
     cp "$SYSROOT/usr/include/raylib.h" "$SDK/include/"
+    for h in raymath.h rlgl.h; do
+        [ -f "$SYSROOT/usr/include/$h" ] && cp "$SYSROOT/usr/include/$h" "$SDK/include/"
+    done
 else
     echo "WARN: raylib.h not found in sysroot" >&2
 fi
@@ -110,6 +113,9 @@ if [ -d "$RAYLIB_SRC" ]; then
     cmake --build "$BUILD_D/raylib" -j"$(nproc 2>/dev/null || echo 4)" > /dev/null
     cp -a "$BUILD_D/raylib/raylib/libraylib.so"* "$DESKTOP/raylib/lib/"
     cp "$RAYLIB_SRC/src/raylib.h" "$DESKTOP/raylib/include/"
+    for h in raymath.h rlgl.h; do
+        [ -f "$RAYLIB_SRC/src/$h" ] && cp "$RAYLIB_SRC/src/$h" "$DESKTOP/raylib/include/"
+    done
 
     # GLFW drops its Wayland backend silently when a dependency is missing (on
     # Debian/Ubuntu that is usually libdecor-0-dev), which leaves the developer with

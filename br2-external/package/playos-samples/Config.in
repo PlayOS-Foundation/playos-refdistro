@@ -5,9 +5,8 @@ config BR2_PACKAGE_PLAYOS_SAMPLES
 	help
 	  Reference sample games installed under /data/games.
 
-	  Cross-compiles the four sample binaries against libplayos (and,
-	  for rotating-squares, libraylib) and installs each one's binary,
-	  manifest, and icon into the library layout the shell scans on
-	  startup.
+	  Cross-compiles the sample binaries against libplayos and raylib and
+	  installs each one's binary, manifest, icon and resources into the
+	  library layout the shell scans on startup.
 
 	  https://github.com/PlayOS-Foundation/playos-samples

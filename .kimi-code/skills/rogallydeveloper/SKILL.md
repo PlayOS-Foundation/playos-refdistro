@@ -30,7 +30,8 @@ end of this file.
 | `/run/playos/devd.token` | per-boot token (0600 root) |
 | `/run/playos/devd.ready` | written after the Unix listener is bound |
 | `/data/log/devd.log` | audit/startup log of the companion |
-| `/data/screenshots/` | SIGUSR1 screenshots from the shell |
+| `/data/config/profiles.json` | local user registry (default `Player 1`, active pointer) |
+| `/data/profiles/<id>/` | per-user saves, cache, screenshots and settings (Sprint 21) |
 
 The host tooling lives in **`playos-tools/tools/playos-dev/`**:
 
@@ -62,6 +63,35 @@ ssh root@$target 'setsid /usr/sbin/playos-devd >/data/log/devd-stderr.log 2>&1 <
 
 The token is per boot (`/run/playos/devd.token`); the CLI fetches it over the tunnel, so a
 manually started devd is still reachable as long as SSH works.
+
+## Local users and the boot picker (Sprint 21)
+
+A normal boot lands on **"Who's using this console?"**, not the Media Bar. A fresh install
+seeds exactly one local user: id `default`, name **Player 1**, colour `blue` (existing saves,
+screenshots and settings migrate into it on upgrade via `/data/profiles/.migrated-v1`).
+`Guest` is an implicit ephemeral profile; `Add User` creates `u2`, `u3`, … with no product
+limit (no PIN/age/account restriction).
+
+- **Picker:** the active/last-used user is highlighted; A (`SOUTH`) signs in; X (`WEST`)
+  opens Manage (rename, colour, delete with data choice); L1/R1 pages; B backs out of
+  sub-modals (or cancels Switch User).
+- **Restarting the shell** (hot-swap, `deploy`, `restart shell`) returns to the picker.
+  With the devd virtual pad (`input attach` before `restart shell`), press `SOUTH` to sign
+  in the active profile. The virtual pad matches the Xbox 360 DB entry, so the shell's X
+  action is injected as `NORTH` (and Y as `WEST`) if you need Manage.
+- **Paths:** saves/cache/screenshots live under `/data/profiles/<id>/{saves,cache,screenshots}/`;
+  `/data/games` stays shared. Pre-S21 `/data/saves` and `/data/screenshots` are moved into
+  `default` and are absent on S21 images. Game save paths are handed to games via
+  `PLAYOS_PROFILE_ID` / `PLAYOS_SAVE_PATH`; use `/data/profiles/<id>/saves/<game-id>` when
+  inspecting (a game can only write its active profile's path — Landlock denies others).
+- **Settings split:** `/data/config/settings.json` holds system keys (`hdmi_mode`,
+  `time_zone`); per-user keys (`theme`, `accent`, `status_bar`, `screenshot`,
+  `reduce_motion`, `ui_sounds`, `favorites`) live in
+  `/data/profiles/<id>/settings/settings.json`. `playos-dev config get/set` targets the
+  active profile (except `hdmi_mode`, which is system-wide).
+- **devd awareness:** `status` reports `profile {id, name, color, guest}`; `doctor` includes
+  a `profile` check; `shot`/`stream` find the newest screenshot across all profile
+  directories (plus legacy `/data/screenshots`), and `download` resolves by filename.
 
 ## Fast path: `playos-dev` (Sprint 30)
 
@@ -129,8 +159,10 @@ a reinstall, pass `--ssh-known-hosts ~/.ssh/known_hosts` (after `ssh-keygen -R <
 The shell accepts a dev-only start screen (`PLAYOS_DEBUG_SCREEN` env, or the first line of
 `/data/config/shell-debug-screen`). On images with UINPUT (S43+) prefer the virtual-pad
 input suite; the debug screen is the quickest way to capture a specific panel. Names:
-`home`, `settings`, `display`, `audio`, `power`, `input`, `appearance`, `network`, `system`,
-`recovery`, `installer`.
+`users`, `home`, `settings`, `display`, `audio`, `power`, `input`, `appearance`, `network`,
+`system`, `recovery`, `installer`. `users` forces the Sprint 21 user picker; `home` jumps
+past the picker without signing in (use the normal boot + `SOUTH` for a signed-in Home with
+the user chip).
 
 ```sh
 echo system | ssh root@$target 'cat > /data/config/shell-debug-screen'
@@ -141,8 +173,9 @@ python3 playos_dev.py --host $target shot --out /tmp/ally-system.png
 tesseract /tmp/ally-system.png - | sed '/^$/d' | head -20
 ```
 
-Remove the file (`rm /data/config/shell-debug-screen`) when done so the next boot starts at
-HOME. This validates rendering/layout only — input handling still needs a human on hardware.
+Remove the file (`rm /data/config/shell-debug-screen`) when done so the next boot returns
+to the normal **user picker**. This validates rendering/layout only — input handling still
+needs a human on hardware.
 
 ### MCP
 
@@ -240,19 +273,26 @@ ssh -o StrictHostKeyChecking=accept-new root@$target '
 ```
 
 `playos-init` supervises the shell; killing it is the restart path. The screen blanks
-briefly. Never bind-mount the compositor or init.
+briefly, and the new shell starts on the **user picker** (Sprint 21) — sign in with `SOUTH`
+or use a debug screen. Never bind-mount the compositor or init.
 
 ## 5. Remote screenshot (SIGUSR1)
 
-The shell accepts `SIGUSR1` as a dev-only screenshot trigger. It writes the composited frame
-to `/data/screenshots/playos-<epoch>.png`.
+The shell accepts `SIGUSR1` as a dev-only screenshot trigger. On Sprint 21 images it writes
+the composited frame to the **active profile's** screenshots directory,
+`/data/profiles/<profile-id>/screenshots/playos-<epoch>.<ms>.png` (the signed-in user's
+profile, or `default` before sign-in). `playos-dev shot` asks devd, which finds the newest
+PNG across all profile directories (and legacy `/data/screenshots`).
 
 ```sh
+# preferred: profile-aware via devd
+python3 playos_dev.py --host $target shot --out /tmp/ally.png
+
+# manual fallback (no SFTP on Dropbear; newest across profiles):
 ssh root@$target 'kill -USR1 $(pidof playos-shell)'
 sleep 2
-ssh root@$target 'ls -t /data/screenshots/*.png | head -1'
-# pull it (no SFTP on Dropbear):
-ssh root@$target 'cat "$(ls -t /data/screenshots/*.png | head -1)"' > /tmp/ally.png
+ssh root@$target 'ls -t /data/profiles/*/screenshots/*.png /data/screenshots/*.png 2>/dev/null | head -1'
+ssh root@$target 'cat "$(ls -t /data/profiles/*/screenshots/*.png /data/screenshots/*.png 2>/dev/null | head -1)"' > /tmp/ally.png
 ```
 
 Then inspect/OCR it locally:
@@ -408,8 +448,8 @@ Notes:
   reflashing.
 - Assets and `resources/` must live inside `/data/games/<id>/`; the Landlock allowlist does not
   let a game read arbitrary paths.
-- `touch-demo` and `osk-demo` have no `CMakeLists.txt`; build those through the image
-  (`make ally-dev-usb-image`) or compile manually with the SDK toolchain.
+- `touch-demo` and `osk-demo` ship a `CMakeLists.txt` and build with the SDK scripts like
+  the other samples; the image package also compiles them directly.
 - Exit a game with `games terminate` or the overlay's Quit Game; do not kill it by PID.
 
 ## QEMU caveat

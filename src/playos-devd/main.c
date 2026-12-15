@@ -79,6 +79,12 @@ static char g_device_id[17];
 
 static void caps_add(cJSON *caps);
 
+/* Sprint 21: local user profile helpers (defined with the screenshot code). */
+static int devd_profile_id_valid(const char *id);
+static void devd_active_profile_id(char *out, size_t outsz);
+static int devd_profile_lookup(const char *id, char *name, size_t namesz,
+                               char *color, size_t colorsz);
+
 typedef struct {
     int    active;
     char   id[32];
@@ -1407,7 +1413,7 @@ op_doctor(client_t *c, int id)
     char buf[8192], hash[65];
     int all_ok = 1;
 
-    struct { const char *name; int ok; char detail[256]; } items[8];
+    struct { const char *name; int ok; char detail[256]; } items[10];
     int n = 0;
 
     char ver[64] = "unknown", spec[64] = "unknown", shellv[64] = "unknown";
@@ -1480,6 +1486,25 @@ op_doctor(client_t *c, int id)
     items[n].name = "data_space"; items[n].ok = free_mb > 16;
     snprintf(items[n].detail, sizeof(items[n].detail), "%lu MiB free", free_mb); n++;
 
+    /* Sprint 21: local user profiles (default "Player 1", implicit guest). */
+    {
+        char pid[64], pname[128] = "", pcolor[32] = "";
+        int is_guest;
+        devd_active_profile_id(pid, sizeof(pid));
+        is_guest = strcmp(pid, "guest") == 0;
+        if (!is_guest)
+            (void)devd_profile_lookup(pid, pname, sizeof(pname),
+                                      pcolor, sizeof(pcolor));
+        items[n].name = "profile";
+        items[n].ok = access("/data/config/profiles.json", R_OK) == 0 &&
+                      (is_guest || pname[0] || strcmp(pid, "default") == 0);
+        snprintf(items[n].detail, sizeof(items[n].detail), "active %s (%s)%s",
+                 is_guest ? "Guest" : (pname[0] ? pname : pid), pid,
+                 access("/data/config/profiles.json", R_OK) == 0
+                     ? "" : " · registry missing");
+        n++;
+    }
+
     for (int i = 0; i < n; i++) {
         cJSON *chk = cJSON_CreateObject();
         cJSON_AddStringToObject(chk, "name", items[i].name);
@@ -1526,6 +1551,26 @@ op_status(client_t *c, int id)
     cJSON *status_caps = cJSON_CreateObject();
     caps_add(status_caps);
     cJSON_AddItemToObject(r, "caps", status_caps);
+
+    {
+        char pid[64], pname[128] = "", pcolor[32] = "";
+        int is_guest;
+        devd_active_profile_id(pid, sizeof(pid));
+        is_guest = strcmp(pid, "guest") == 0;
+        if (!is_guest)
+            (void)devd_profile_lookup(pid, pname, sizeof(pname),
+                                      pcolor, sizeof(pcolor));
+        cJSON *prof = cJSON_CreateObject();
+        cJSON_AddStringToObject(prof, "id", pid);
+        cJSON_AddStringToObject(prof, "name",
+                                is_guest ? "Guest"
+                                         : (pname[0] ? pname : pid));
+        cJSON_AddStringToObject(prof, "color",
+                                is_guest ? "slate"
+                                         : (pcolor[0] ? pcolor : "blue"));
+        cJSON_AddBoolToObject(prof, "guest", is_guest);
+        cJSON_AddItemToObject(r, "profile", prof);
+    }
 
     if (read_file("/proc/sys/kernel/random/boot_id", buf, sizeof(buf)) == 0) {
         buf[strcspn(buf, "\n")] = '\0';
@@ -1903,59 +1948,246 @@ op_restart(client_t *c, int id, cJSON *args)
 /* ── screenshot / download ─────────────────────────────────────────── */
 
 static int
-newest_png(char *out, size_t outsz, time_t *mtime)
+devd_profile_id_valid(const char *id)
 {
-    DIR *d = opendir("/data/screenshots");
-    struct dirent *e;
-    struct stat st;
-    time_t best = 0;
-    char best_name[256] = "";
-    if (!d)
+    size_t len;
+    if (!id || !id[0])
+        return 0;
+    len = strlen(id);
+    if (len > 32)
+        return 0;
+    if (!((id[0] >= 'a' && id[0] <= 'z') ||
+          (id[0] >= '0' && id[0] <= '9')))
+        return 0;
+    for (size_t i = 1; i < len; i++) {
+        char c = id[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '.' || c == '_' || c == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+static void
+devd_active_profile_id(char *out, size_t outsz)
+{
+    FILE *f;
+    char buf[8192];
+    size_t n;
+    const char *p;
+
+    snprintf(out, outsz, "default");
+    f = fopen("/data/config/profiles.json", "rb");
+    if (!f)
+        return;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    p = strstr(buf, "\"active\":\"");
+    if (p) {
+        char id[64];
+        size_t o = 0;
+        p += strlen("\"active\":\"");
+        while (*p && *p != '"' && o + 1 < sizeof(id))
+            id[o++] = *p++;
+        id[o] = '\0';
+        if (*p == '"' && devd_profile_id_valid(id))
+            snprintf(out, outsz, "%s", id);
+    }
+}
+
+static int
+devd_json_str_field(const char *json, const char *key, char *out, size_t outsz)
+{
+    char pat[64];
+    const char *p;
+    size_t o = 0;
+
+    if (!json || !key || !out || outsz == 0)
         return -1;
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    p = strstr(json, pat);
+    if (!p)
+        return -1;
+    p += strlen(pat);
+    while (*p && *p != '"') {
+        char c = *p++;
+        if (c == '\\' && *p) {
+            c = *p++;
+            if (c == 'n') c = '\n';
+            else if (c == 'r') c = '\r';
+            else if (c == 't') c = '\t';
+        }
+        if (o + 1 < outsz)
+            out[o++] = c;
+    }
+    if (*p != '"')
+        return -1;
+    out[o] = '\0';
+    return 0;
+}
+
+static int
+devd_profile_lookup(const char *id, char *name, size_t namesz,
+                    char *color, size_t colorsz)
+{
+    FILE *f;
+    char buf[16384];
+    size_t n;
+    char needle[128];
+    const char *p, *end;
+    char seg[512];
+    size_t seglen;
+
+    if (!id || !id[0] || strcmp(id, "guest") == 0)
+        return -1;
+    f = fopen("/data/config/profiles.json", "rb");
+    if (!f)
+        return -1;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    snprintf(needle, sizeof(needle), "\"id\":\"%s\"", id);
+    p = strstr(buf, needle);
+    if (!p)
+        return -1;
+    end = strchr(p, '}');
+    seglen = end ? (size_t)(end - p) : strlen(p);
+    if (seglen >= sizeof(seg))
+        seglen = sizeof(seg) - 1;
+    memcpy(seg, p, seglen);
+    seg[seglen] = '\0';
+    if (name && namesz)
+        (void)devd_json_str_field(seg, "name", name, namesz);
+    if (color && colorsz)
+        (void)devd_json_str_field(seg, "color", color, colorsz);
+    return 0;
+}
+
+static void
+devd_scan_shot_dir(const char *dir, char *best_full, size_t fullsz,
+                   char *best_name, size_t namesz, time_t *best_mtime)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    if (!d)
+        return;
     while ((e = readdir(d)) != NULL) {
         char p[512];
+        struct stat st;
         if (strncmp(e->d_name, "playos-", 7) != 0 ||
             strstr(e->d_name, ".png") == NULL)
             continue;
-        snprintf(p, sizeof(p), "/data/screenshots/%s", e->d_name);
-        if (stat(p, &st) == 0 && st.st_mtime >= best) {
-            best = st.st_mtime;
-            snprintf(best_name, sizeof(best_name), "%s", e->d_name);
+        snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+        if (stat(p, &st) == 0 && (!best_mtime || st.st_mtime >= *best_mtime)) {
+            if (best_mtime) *best_mtime = st.st_mtime;
+            if (best_full) snprintf(best_full, fullsz, "%s", p);
+            if (best_name) snprintf(best_name, namesz, "%s", e->d_name);
         }
     }
     closedir(d);
+}
+
+static int
+devd_newest_screenshot(char *full, size_t fullsz, char *name, size_t namesz,
+                       time_t *mtime)
+{
+    time_t best = 0;
+    char best_full[512] = "", best_name[256] = "";
+    char active[64], dir[512];
+    DIR *pd;
+
+    devd_scan_shot_dir("/data/screenshots", best_full, sizeof(best_full),
+                       best_name, sizeof(best_name), &best);
+    devd_active_profile_id(active, sizeof(active));
+    snprintf(dir, sizeof(dir), "/data/profiles/%s/screenshots", active);
+    devd_scan_shot_dir(dir, best_full, sizeof(best_full), best_name,
+                       sizeof(best_name), &best);
+    pd = opendir("/data/profiles");
+    if (pd) {
+        struct dirent *e;
+        while ((e = readdir(pd)) != NULL) {
+            if (e->d_name[0] == '.' || !devd_profile_id_valid(e->d_name))
+                continue;
+            snprintf(dir, sizeof(dir), "/data/profiles/%s/screenshots",
+                     e->d_name);
+            devd_scan_shot_dir(dir, best_full, sizeof(best_full), best_name,
+                               sizeof(best_name), &best);
+        }
+        closedir(pd);
+    }
     if (!best_name[0])
         return -1;
-    snprintf(out, outsz, "%s", best_name);
+    if (full) snprintf(full, fullsz, "%s", best_full);
+    if (name) snprintf(name, namesz, "%s", best_name);
     if (mtime) *mtime = best;
     return 0;
+}
+
+static int
+devd_find_screenshot(const char *name, char *full, size_t fullsz)
+{
+    char active[64], dir[512];
+    DIR *pd;
+
+    if (!name || !name[0] || strchr(name, '/') || strstr(name, ".."))
+        return -1;
+    snprintf(dir, sizeof(dir), "/data/screenshots/%s", name);
+    if (access(dir, F_OK) == 0) {
+        snprintf(full, fullsz, "%s", dir);
+        return 0;
+    }
+    devd_active_profile_id(active, sizeof(active));
+    snprintf(dir, sizeof(dir), "/data/profiles/%s/screenshots/%s", active,
+             name);
+    if (access(dir, F_OK) == 0) {
+        snprintf(full, fullsz, "%s", dir);
+        return 0;
+    }
+    pd = opendir("/data/profiles");
+    if (pd) {
+        struct dirent *e;
+        while ((e = readdir(pd)) != NULL) {
+            if (e->d_name[0] == '.' || !devd_profile_id_valid(e->d_name))
+                continue;
+            snprintf(dir, sizeof(dir), "/data/profiles/%s/screenshots/%s",
+                     e->d_name, name);
+            if (access(dir, F_OK) == 0) {
+                snprintf(full, fullsz, "%s", dir);
+                closedir(pd);
+                return 0;
+            }
+        }
+        closedir(pd);
+    }
+    return -1;
 }
 
 static int
 screenshot_one(int timeout, char *rel, size_t relsz, char *hash, size_t hashsz,
                int *out_w, int *out_h, long *out_size)
 {
-    char before[256] = "", after[256];
+    char before_full[512] = "", after_full[512] = "", after_name[256] = "";
     time_t before_mtime = 0;
     pid_t pid = find_process("playos-shell");
     if (pid <= 0)
         return -1;
 
-    newest_png(before, sizeof(before), &before_mtime);
+    devd_newest_screenshot(before_full, sizeof(before_full), NULL, 0,
+                           &before_mtime);
     kill(pid, SIGUSR1);
     int waited = 0;
     while (waited < timeout) {
         time_t mt = 0;
-        if (newest_png(after, sizeof(after), &mt) == 0 &&
-            (before[0] == '\0' || strcmp(after, before) != 0 ||
+        if (devd_newest_screenshot(after_full, sizeof(after_full),
+                                   after_name, sizeof(after_name), &mt) == 0 &&
+            (before_full[0] == '\0' || strcmp(after_full, before_full) != 0 ||
              mt > before_mtime)) {
-            char full[512];
-            snprintf(full, sizeof(full), "/data/screenshots/%s", after);
-            file_sha256(full, hash);
+            file_sha256(after_full, hash);
 
             struct stat st;
             int w = 0, h = 0;
-            FILE *f = fopen(full, "rb");
+            FILE *f = fopen(after_full, "rb");
             unsigned char ihdr[24];
             if (f) {
                 if (fread(ihdr, 1, sizeof(ihdr), f) == sizeof(ihdr)) {
@@ -1964,9 +2196,9 @@ screenshot_one(int timeout, char *rel, size_t relsz, char *hash, size_t hashsz,
                 }
                 fclose(f);
             }
-            if (stat(full, &st) != 0)
+            if (stat(after_full, &st) != 0)
                 return -1;
-            snprintf(rel, relsz, "screenshots/%s", after);
+            snprintf(rel, relsz, "screenshots/%s", after_name);
             *out_w = w;
             *out_h = h;
             *out_size = (long)st.st_size;
@@ -2041,7 +2273,6 @@ op_download(client_t *c, int id, cJSON *args)
     const char *path = jstr(args, "path");
     int offset = jint(args, "offset", 0);
     int length = jint(args, "length", 65536);
-    const char *roots[] = {"/data/screenshots", "/data/log", "/data/devd"};
     char full[PATH_MAX];
     int ok = 0;
 
@@ -2049,19 +2280,17 @@ op_download(client_t *c, int id, cJSON *args)
         send_error(c, id, "bad_request", "invalid download request");
         return;
     }
-    for (size_t i = 0; i < sizeof(roots)/sizeof(roots[0]); i++) {
-        char rel[PATH_MAX];
-        if (strncmp(path, "screenshots/", 12) == 0 && i == 0)
-            snprintf(rel, sizeof(rel), "%s", path + 12);
-        else if (strncmp(path, "log/", 4) == 0 && i == 1)
-            snprintf(rel, sizeof(rel), "%s", path + 4);
-        else if (strncmp(path, "devd/", 5) == 0 && i == 2)
-            snprintf(rel, sizeof(rel), "%s", path + 5);
-        else
-            continue;
-        if (devd_path_join(roots[i], rel, full, sizeof(full)) == 0) { ok = 1; break; }
+    if (strncmp(path, "screenshots/", 12) == 0) {
+        if (devd_find_screenshot(path + 12, full, sizeof(full)) == 0)
+            ok = 1;
+        else if (!strchr(path + 12, '/'))
+            ok = 1; /* allowlist ok; missing file reports not_found below */
     }
-    if (!ok) {
+    if (!ok && strncmp(path, "log/", 4) == 0)
+        ok = devd_path_join("/data/log", path + 4, full, sizeof(full)) == 0;
+    if (!ok && strncmp(path, "devd/", 5) == 0)
+        ok = devd_path_join("/data/devd", path + 5, full, sizeof(full)) == 0;
+    if (!ok && strncmp(path, "screenshots/", 12) != 0) {
         send_error(c, id, "denied", "path outside allowlist");
         return;
     }
@@ -2483,10 +2712,18 @@ ctrl_exchange(const char *body, char *reply, size_t replysz,
     return 0;
 }
 
-static cJSON *
-settings_parse(void)
+static void
+settings_profile_path(char *out, size_t outsz)
 {
-    FILE *f = fopen(SETTINGS_PATH, "rb");
+    char active[64];
+    devd_active_profile_id(active, sizeof(active));
+    snprintf(out, outsz, "/data/profiles/%s/settings/settings.json", active);
+}
+
+static cJSON *
+settings_parse_file(const char *path)
+{
+    FILE *f = fopen(path, "rb");
     if (!f)
         return NULL;
     char buf[16384];
@@ -2496,13 +2733,48 @@ settings_parse(void)
     return cJSON_Parse(buf);
 }
 
+static cJSON *
+settings_parse(void)
+{
+    static const char *pkeys[] = {
+        "theme", "accent", "status_bar", "screenshot",
+        "reduce_motion", "ui_sounds", "favorites"
+    };
+    char ppath[400];
+    cJSON *root = settings_parse_file(SETTINGS_PATH);
+    cJSON *prof;
+
+    settings_profile_path(ppath, sizeof(ppath));
+    prof = settings_parse_file(ppath);
+    if (prof) {
+        if (!root)
+            root = cJSON_CreateObject();
+        for (size_t i = 0; i < sizeof(pkeys) / sizeof(pkeys[0]); i++) {
+            cJSON *v = cJSON_GetObjectItemCaseSensitive(prof, pkeys[i]);
+            if (!v)
+                continue;
+            if (cJSON_GetObjectItemCaseSensitive(root, pkeys[i])) {
+                cJSON *dup = cJSON_Duplicate(v, 1);
+                cJSON_ReplaceItemInObjectCaseSensitive(root, pkeys[i], dup);
+            } else {
+                cJSON_AddItemToObject(root, pkeys[i], cJSON_Duplicate(v, 1));
+            }
+        }
+        cJSON_Delete(prof);
+    }
+    if (root && !cJSON_GetObjectItemCaseSensitive(root, "v"))
+        cJSON_AddNumberToObject(root, "v", 1);
+    return root;
+}
+
 static int
-settings_write(cJSON *root)
+settings_write_to(const char *path, cJSON *root)
 {
     char *txt = cJSON_PrintUnformatted(root);
+    char tmp[512];
     if (!txt)
         return -1;
-    char tmp[] = "/data/config/settings.json.tmp";
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) {
         free(txt);
@@ -2514,7 +2786,7 @@ settings_write(cJSON *root)
     fsync(fileno(f));
     ok = (fclose(f) == 0) && ok;
     free(txt);
-    if (!ok || rename(tmp, SETTINGS_PATH) != 0) {
+    if (!ok || rename(tmp, path) != 0) {
         unlink(tmp);
         return -1;
     }
@@ -2633,6 +2905,11 @@ op_config(client_t *c, int id, cJSON *args)
     read_policy_mode(mode, sizeof(mode));
     if (!cJSON_GetObjectItemCaseSensitive(r, "hdmi_mode"))
         cJSON_AddStringToObject(r, "hdmi_mode", mode);
+    {
+        char pid[64];
+        devd_active_profile_id(pid, sizeof(pid));
+        cJSON_AddStringToObject(r, "profile_id", pid);
+    }
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
 }
@@ -2647,7 +2924,13 @@ op_config_set(client_t *c, int id, cJSON *args)
         return;
     }
 
-    cJSON *root = settings_parse();
+    int is_system = strcmp(key, "hdmi_mode") == 0;
+    char target[450];
+    if (is_system)
+        snprintf(target, sizeof(target), "%s", SETTINGS_PATH);
+    else
+        settings_profile_path(target, sizeof(target));
+    cJSON *root = settings_parse_file(target);
     int created = 0;
     if (!root) {
         root = cJSON_CreateObject();
@@ -2671,7 +2954,7 @@ op_config_set(client_t *c, int id, cJSON *args)
     else
         cJSON_AddItemToObject(root, key, v);
 
-    if (settings_write(root) != 0) {
+    if (settings_write_to(target, root) != 0) {
         cJSON_Delete(root);
         send_error(c, id, "internal", "cannot write settings");
         return;
@@ -3645,7 +3928,8 @@ screen_stream_pump(client_t *c)
     }
 
     char full[512];
-    snprintf(full, sizeof(full), "/data/screenshots/%s", strrchr(rel, '/') + 1);
+    if (devd_find_screenshot(strrchr(rel, '/') + 1, full, sizeof(full)) != 0)
+        return;
     int fd = open(full, O_RDONLY | O_CLOEXEC);
     unsigned char *png = NULL;
     if (fd >= 0 && size > 0 && size <= 2 * 1024 * 1024) {

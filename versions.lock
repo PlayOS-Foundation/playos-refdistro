@@ -28,7 +28,7 @@ PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profi
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=c01be5fd7f3489cdde2cee2e85e9023b012e9152  # S21 local user profiles + migration + sandbox
 PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
-PLAYOS_SHELL_COMMIT=bdbe2f9cf5b4e886bb6c342da0299c2238f34850  # S21 user picker + PS5-style polish
+PLAYOS_SHELL_COMMIT=e4289cf075a4b511902ea09070849ee6738343b8  # S21 user picker + PS5-style polish
 PLAYOS_SAMPLES_COMMIT=57353a7b27c229aec42de9ca6682a2a032ee88b3  # S53 METracker + input-demo CMakeLists
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

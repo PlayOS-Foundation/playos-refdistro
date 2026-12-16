@@ -73,8 +73,12 @@ screenshots and settings migrate into it on upgrade via `/data/profiles/.migrate
 limit (no PIN/age/account restriction).
 
 - **Picker:** the active/last-used user is highlighted; A (`SOUTH`) signs in; X (`WEST`)
-  opens Manage (rename, colour, delete with data choice); L1/R1 pages; B backs out of
+  opens Manage (rename, colour, delete with data choice); L1/R1 pages; **START** opens the
+  console power menu (Rest Mode / Restart / Turn Off with confirmation); B backs out of
   sub-modals (or cancels Switch User).
+- **Log out / switch user:** System rows 8-9 are **Switch User** and **Log Out**. Switch
+  User opens the picker and B returns to the signed-in session; Log Out flushes settings,
+  clears the signed-in state and forces the picker.
 - **Restarting the shell** (hot-swap, `deploy`, `restart shell`) returns to the picker.
   With the devd virtual pad (`input attach` before `restart shell`), press `SOUTH` to sign
   in the active profile. The virtual pad matches the Xbox 360 DB entry, so the shell's X

@@ -73,6 +73,13 @@ BR2_PACKAGE_MESA3D_OPENGL_EGL=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y
 BR2_PACKAGE_MESA3D_GBM=y
 BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y
+# Desktop OpenGL 4.6 via EGL/GLVND. Stock Buildroot requires XORG7 + GLX to
+# expose desktop GL; this selects X11 client libraries only, never an Xorg
+# server or Xwayland. The Vulkan loader serves the existing RADV driver.
+BR2_PACKAGE_XORG7=y
+BR2_PACKAGE_LIBGLVND=y
+BR2_PACKAGE_MESA3D_OPENGL_GLX=y
+BR2_PACKAGE_VULKAN_LOADER=y
 
 # ── Packages — PlayOS components ──────────────────────────────────
 BR2_PACKAGE_PLAYOS_INIT=y

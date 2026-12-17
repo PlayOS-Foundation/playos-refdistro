@@ -78,7 +78,9 @@ PACKAGES=(
     libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev
     libx11-dev libx11-xcb-dev
     libinput-dev libseat-dev libvulkan-dev glslang-tools
-    libegl1-mesa-dev libgbm-dev libgles2-mesa-dev
+    libegl1-mesa-dev libgbm-dev libgles2-mesa-dev libgl-dev
+    libwayland-dev libwayland-bin wayland-protocols
+    libdecor-0-dev libxkbcommon-dev
     libdisplay-info-dev libliftoff-dev hwdata
 )
 

@@ -4,9 +4,11 @@
 # Usage:
 #   scripts/export-sdk.sh [buildroot-output] [playos-tools-root]
 #
-# Copies the musl sysroot headers, the device libplayos/libraylib libraries,
-# and the x86_64-buildroot-linux-musl cross toolchain into
-# <playos-tools>/sdk/ so third parties can build games without Buildroot.
+# Produces the layered SDK (Sprint 57):
+#   core        musl toolchain, libplayos, system graphics/audio headers+link inputs+
+#               pkg-config, wayland-protocols XML, CMake/scripts scaffolding
+#   framework   optional raylib 6.0 under sdk/frameworks/raylib (device + desktop)
+#   desktop     host libplayos shim under sdk/desktop/install
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -19,50 +21,167 @@ PREFIX=x86_64-buildroot-linux-musl
 TOOLCHAIN_SRC="$OUT/host"
 SYSROOT="$TOOLCHAIN_SRC/$PREFIX/sysroot"
 TARGET_LIB="$OUT/target/usr/lib"
+SYS_INC="$SYSROOT/usr/include"
+SYS_LIB="$SYSROOT/usr/lib"
+SYS_PCDIR="$SYSROOT/usr/lib/pkgconfig"
+SYS_SHARE_PCDIR="$SYSROOT/usr/share/pkgconfig"
 
-if [ ! -d "$SYSROOT/usr/include/playos" ]; then
-    echo "ERROR: musl sysroot headers not found at $SYSROOT/usr/include/playos" >&2
-    exit 1
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+if [ ! -d "$SYS_INC/playos" ]; then
+    fail "musl sysroot headers not found at $SYS_INC/playos"
 fi
+command -v pkg-config >/dev/null 2>&1 || fail "pkg-config is required on the host"
 
 echo "==> Exporting SDK from $OUT"
 # Fresh each run: Buildroot's sysroot files are read-only, so a plain re-copy onto
 # them fails with "Permission denied" rather than replacing them. Re-running the
-# export has to work - it is how the SDK is refreshed.
-rm -rf "$SDK/toolchain" "$SDK/lib" "$SDK/include" "$SDK/desktop"
+# export has to work - it is how the SDK is refreshed. Only generated directories
+# and generated pkg-config files are removed; committed scaffolding (cmake/,
+# scripts/, docs/, pkgconfig/playos.pc) is preserved.
+rm -rf "$SDK/toolchain" "$SDK/lib" "$SDK/include" "$SDK/desktop" \
+       "$SDK/frameworks" "$SDK/share"
+for pc in egl glesv2 gl vulkan wayland-client wayland-egl alsa wayland-protocols; do
+    rm -f "$SDK/pkgconfig/$pc.pc"
+done
 
-mkdir -p "$SDK/include/playos" "$SDK/lib" "$SDK/toolchain/bin" "$SDK/toolchain/$PREFIX"
+mkdir -p "$SDK/include/playos" "$SDK/lib" "$SDK/toolchain/bin" \
+         "$SDK/toolchain/$PREFIX" "$SDK/pkgconfig" "$SDK/share"
 
-# Headers
-cp "$SYSROOT/usr/include/playos/"*.h "$SDK/include/playos/"
-if [ -f "$SYSROOT/usr/include/raylib.h" ]; then
-    cp "$SYSROOT/usr/include/raylib.h" "$SDK/include/"
-    for h in raymath.h rlgl.h; do
-        [ -f "$SYSROOT/usr/include/$h" ] && cp "$SYSROOT/usr/include/$h" "$SDK/include/"
-    done
-else
-    echo "WARN: raylib.h not found in sysroot" >&2
-fi
+# ── Core headers ──────────────────────────────────────────────────────────────
+cp "$SYS_INC/playos/"*.h "$SDK/include/playos/"
 
-# Libraries (prefer sysroot staging, fall back to target)
+for dir in EGL GLES2 GLES3 KHR GL alsa vulkan; do
+    [ -d "$SYS_INC/$dir" ] || fail "required graphics header dir missing: $SYS_INC/$dir"
+    cp -a "$SYS_INC/$dir" "$SDK/include/"
+done
+
+for pattern in 'wayland-client*.h' 'wayland-egl*.h' 'wayland-util.h' 'wayland-version.h'; do
+    matches=$(ls "$SYS_INC"/$pattern 2>/dev/null || true)
+    [ -n "$matches" ] || fail "required Wayland header missing: $SYS_INC/$pattern"
+    cp -a "$SYS_INC"/$pattern "$SDK/include/"
+done
+
+# ── Core link inputs ──────────────────────────────────────────────────────────
 copy_lib() {
     name="$1"
-    if ls "$SYSROOT/usr/lib/$name"* >/dev/null 2>&1; then
-        cp -a "$SYSROOT/usr/lib/$name"* "$SDK/lib/"
+    required="$2"
+    if ls "$SYS_LIB/$name"* >/dev/null 2>&1; then
+        cp -a "$SYS_LIB/$name"* "$SDK/lib/"
     elif ls "$TARGET_LIB/$name"* >/dev/null 2>&1; then
         cp -a "$TARGET_LIB/$name"* "$SDK/lib/"
+    elif [ "$required" = "required" ]; then
+        fail "required library not found: $name"
     else
-        echo "WARN: $name not found" >&2
+        echo "WARN: optional library not found: $name" >&2
     fi
 }
-copy_lib libplayos.so
-copy_lib libplayos.a
-copy_lib libraylib.so
-copy_lib libraylib.a
 
-# Toolchain: the cross prefix directory, the wrapper the symlinks point at, and
-# the compiler proper.
-#
+copy_lib libplayos.so required
+copy_lib libplayos.a optional
+copy_lib libEGL.so required
+copy_lib libGLESv2.so required
+copy_lib libGL.so required
+copy_lib libvulkan.so required
+copy_lib libwayland-client.so required
+copy_lib libwayland-egl.so required
+copy_lib libasound.so required
+# Link-time NEEDED closure of the libraries above (no runtime vendor/ICD modules).
+copy_lib libGLdispatch.so optional
+copy_lib libGLX.so optional
+copy_lib libOpenGL.so optional
+copy_lib libGLESv1_CM.so optional
+copy_lib libwayland-cursor.so optional
+copy_lib libffi.so optional
+copy_lib libdrm.so optional
+
+for so in libplayos.so libEGL.so libGLESv2.so libGL.so libvulkan.so \
+          libwayland-client.so libwayland-egl.so libasound.so; do
+    [ -e "$SDK/lib/$so" ] || fail "core link input missing after copy: $SDK/lib/$so"
+done
+
+# ── Wayland protocol definitions (xdg-shell etc.) ─────────────────────────────
+[ -d "$SYSROOT/usr/share/wayland-protocols" ] \
+    || fail "wayland-protocols XML missing: $SYSROOT/usr/share/wayland-protocols"
+cp -a "$SYSROOT/usr/share/wayland-protocols" "$SDK/share/"
+[ -f "$SDK/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml" ] \
+    || fail "xdg-shell.xml missing from exported wayland-protocols"
+
+# ── Core pkg-config files ─────────────────────────────────────────────────────
+# Generated from the sysroot pcs, normalized to SDK-relative paths:
+#   * prefix=${pcfiledir}/.. resolves to sdk/ (pkgconfig/ is one level down)
+#   * Requires.private is stripped (libdrm/libffi are not exported pcs; no static promise)
+#   * ${pc_sysrootdir} is stripped so pkgdatadir points into sdk/share
+gen_pc() {
+    name="$1"
+    src="$2"
+    [ -f "$src" ] || fail "required pkg-config source missing: $src"
+    dst="$SDK/pkgconfig/$name.pc"
+    sed \
+        -e 's|^prefix=/usr$|prefix=${pcfiledir}/..|' \
+        -e 's|^exec_prefix=/usr$|exec_prefix=${prefix}|' \
+        -e '/^Requires\.private:/d' \
+        -e 's|\${pc_sysrootdir}||g' \
+        "$src" > "$dst"
+    grep -q '^prefix=${pcfiledir}/\.\.$' "$dst" || fail "$name.pc did not get an SDK-relative prefix"
+    if grep -qE '(^|[^A-Za-z0-9_])/usr(/|$)' "$dst" || grep -Fq "$OUT" "$dst"; then
+        fail "$name.pc still contains an absolute host/build path"
+    fi
+    PKG_CONFIG_LIBDIR="$SDK/pkgconfig" PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR= \
+        pkg-config --exists "$name" || fail "pkg-config cannot resolve generated $name.pc"
+}
+
+gen_pc egl "$SYS_PCDIR/egl.pc"
+gen_pc glesv2 "$SYS_PCDIR/glesv2.pc"
+gen_pc gl "$SYS_PCDIR/gl.pc"
+gen_pc vulkan "$SYS_PCDIR/vulkan.pc"
+gen_pc wayland-client "$SYS_PCDIR/wayland-client.pc"
+gen_pc wayland-egl "$SYS_PCDIR/wayland-egl.pc"
+gen_pc alsa "$SYS_PCDIR/alsa.pc"
+gen_pc wayland-protocols "$SYS_SHARE_PCDIR/wayland-protocols.pc"
+
+pkgdatadir=$(PKG_CONFIG_LIBDIR="$SDK/pkgconfig" PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR= \
+    pkg-config --variable=pkgdatadir wayland-protocols)
+case "$pkgdatadir" in
+    */share/wayland-protocols) ;;
+    *) fail "wayland-protocols pkgdatadir does not point into the SDK: $pkgdatadir" ;;
+esac
+# wayland-scanner.pc embeds a Buildroot host path; the host scanner is a prerequisite.
+rm -f "$SDK/pkgconfig/wayland-scanner.pc"
+
+# ── Device raylib framework (optional) ────────────────────────────────────────
+FRAMEWORK="$SDK/frameworks/raylib"
+if [ -f "$SYS_INC/raylib.h" ]; then
+    mkdir -p "$FRAMEWORK/include" "$FRAMEWORK/lib" "$FRAMEWORK/pkgconfig"
+    cp "$SYS_INC/raylib.h" "$FRAMEWORK/include/"
+    for h in raymath.h rlgl.h; do
+        [ -f "$SYS_INC/$h" ] && cp "$SYS_INC/$h" "$FRAMEWORK/include/"
+    done
+    for pattern in 'libraylib.so*' 'libraylib.a'; do
+        if ls "$SYS_LIB"/$pattern >/dev/null 2>&1; then
+            cp -a "$SYS_LIB"/$pattern "$FRAMEWORK/lib/"
+        elif ls "$TARGET_LIB"/$pattern >/dev/null 2>&1; then
+            cp -a "$TARGET_LIB"/$pattern "$FRAMEWORK/lib/"
+        fi
+    done
+    [ -e "$FRAMEWORK/lib/libraylib.so" ] || echo "WARN: libraylib.so not found" >&2
+    cat > "$FRAMEWORK/pkgconfig/raylib-playos.pc" <<'EOF'
+prefix=${pcfiledir}/..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: raylib-playos
+Description: Raylib built with the PlayOS PLATFORM_PLAYOS backend
+Version: 6.0.0
+Libs: -L${libdir} -lraylib -lm
+Cflags: -I${includedir}
+EOF
+else
+    echo "WARN: raylib.h not found in sysroot - raylib framework omitted" >&2
+fi
+
+# ── Toolchain ─────────────────────────────────────────────────────────────────
 # The bin/<prefix>-* entries are *symlinks* to bin/toolchain-wrapper, so copying
 # only them produced an SDK whose compiler could not run at all - "No such file or
 # directory", not even a wrong-path error. The real compiler lives in libexec/gcc
@@ -93,38 +212,37 @@ fi
 
 # ── Desktop profile (host) ────────────────────────────────────────────────────
 # Built here rather than left to the developer:
+#   * libplayos with PLAYOS_BACKEND=stub, the host shim (desktop/install).
 #   * raylib, from the same source the device uses, but with its default desktop
-#     backend - one source of truth, and no system raylib required.
-#   * libplayos with PLAYOS_BACKEND=stub, the host shim.
+#     backend - one source of truth, and no system raylib required. It lives in the
+#     raylib framework under frameworks/raylib/desktop.
 # Decision and rationale: playos-spec/src/sdk-desktop-shim.md.
 DESKTOP="$SDK/desktop"
 BUILD_D="$DESKTOP/.build"
 RAYLIB_SRC="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)/playos-shell/external/raylib"
 API_SRC="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)/playos-platform-api"
 
-mkdir -p "$DESKTOP/install/lib" "$DESKTOP/install/include" \
-         "$DESKTOP/raylib/lib" "$DESKTOP/raylib/include"
+mkdir -p "$DESKTOP/install/lib" "$DESKTOP/install/include"
 
 if [ -d "$RAYLIB_SRC" ]; then
+    RAYLIB_DESKTOP="$FRAMEWORK/desktop"
+    mkdir -p "$RAYLIB_DESKTOP/lib" "$RAYLIB_DESKTOP/include"
     cmake -S "$RAYLIB_SRC" -B "$BUILD_D/raylib" \
         -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=ON \
         -DGLFW_BUILD_WAYLAND=ON -DGLFW_BUILD_X11=ON \
         > /dev/null
     cmake --build "$BUILD_D/raylib" -j"$(nproc 2>/dev/null || echo 4)" > /dev/null
-    cp -a "$BUILD_D/raylib/raylib/libraylib.so"* "$DESKTOP/raylib/lib/"
-    cp "$RAYLIB_SRC/src/raylib.h" "$DESKTOP/raylib/include/"
+    cp -a "$BUILD_D/raylib/raylib/libraylib.so"* "$RAYLIB_DESKTOP/lib/"
+    cp "$RAYLIB_SRC/src/raylib.h" "$RAYLIB_DESKTOP/include/"
     for h in raymath.h rlgl.h; do
-        [ -f "$RAYLIB_SRC/src/$h" ] && cp "$RAYLIB_SRC/src/$h" "$DESKTOP/raylib/include/"
+        [ -f "$RAYLIB_SRC/src/$h" ] && cp "$RAYLIB_SRC/src/$h" "$RAYLIB_DESKTOP/include/"
     done
 
     # GLFW drops its Wayland backend silently when a dependency is missing (on
     # Debian/Ubuntu that is usually libdecor-0-dev), which leaves the developer with
     # an X11-only desktop profile and no explanation. Check the built library rather
     # than the configure output, and say exactly what is wrong and how to fix it.
-    # `grep -c` exits 1 when it counts zero, which under `set -e` aborted the
-    # whole export right here (before the desktop libplayos was built and
-    # before this warning could print) on every host without libdecor.
-    WL_SYMS=$(nm -D "$DESKTOP/raylib/lib/libraylib.so.6.0.0" 2>/dev/null | grep -c " wl_" || true)
+    WL_SYMS=$(nm -D "$RAYLIB_DESKTOP/lib/libraylib.so.6.0.0" 2>/dev/null | grep -c " wl_" || true)
     if [ "${WL_SYMS:-0}" -eq 0 ]; then
         echo "WARN: the desktop raylib has NO Wayland backend (X11 only)." >&2
         echo "WARN: GLFW needs libdecor-0, xkbcommon, wayland-protocols and" >&2
@@ -135,7 +253,7 @@ if [ -d "$RAYLIB_SRC" ]; then
         echo "==> Desktop raylib: Wayland + X11 backends ($WL_SYMS Wayland symbols)"
     fi
 else
-    echo "warning: no raylib source at $RAYLIB_SRC - desktop profile incomplete" >&2
+    echo "warning: no raylib source at $RAYLIB_SRC - desktop raylib framework incomplete" >&2
 fi
 
 if [ -d "$API_SRC" ]; then
@@ -148,7 +266,9 @@ else
     echo "warning: no platform-api source at $API_SRC - desktop profile incomplete" >&2
 fi
 
-echo "==> Desktop profile: $(ls "$DESKTOP/raylib/lib" 2>/dev/null | wc -l) raylib file(s), $(ls "$DESKTOP/install/lib" 2>/dev/null | wc -l) libplayos file(s)"
+echo "==> Core: $(ls "$SDK/include/playos" | wc -l | tr -d ' ') libplayos headers, $(ls "$SDK/lib" | wc -l | tr -d ' ') link inputs, $(ls "$SDK/pkgconfig" | wc -l | tr -d ' ') pkg-config files"
+echo "==> Frameworks: $([ -d "$FRAMEWORK" ] && echo raylib || echo none)"
+echo "==> Desktop profile: $(ls "$DESKTOP/install/lib" 2>/dev/null | wc -l | tr -d ' ') libplayos file(s)"
 
 echo "==> SDK ready at $SDK"
 ls "$SDK/include/playos" | wc -l | xargs echo "    headers:"

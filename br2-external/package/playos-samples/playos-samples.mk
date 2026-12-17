@@ -22,7 +22,13 @@
 PLAYOS_SAMPLES_VERSION = 0.1.0
 PLAYOS_SAMPLES_SITE = $(BR2_EXTERNAL_PlayOS_PATH)/../src/playos-samples
 PLAYOS_SAMPLES_SITE_METHOD = local
-PLAYOS_SAMPLES_DEPENDENCIES = playos-platform-api playos-raylib
+PLAYOS_SAMPLES_DEPENDENCIES = playos-platform-api playos-raylib wayland wayland-protocols
+ifeq ($(BR2_PACKAGE_LIBGLVND),y)
+PLAYOS_SAMPLES_DEPENDENCIES += libglvnd
+endif
+ifeq ($(BR2_PACKAGE_VULKAN_LOADER),y)
+PLAYOS_SAMPLES_DEPENDENCIES += vulkan-loader
+endif
 
 # Build each sample with the target (musl) toolchain. The toolchain wrapper
 # adds --sysroot=$(STAGING_DIR), so <playos/playos.h> and -lplayos resolve
@@ -91,6 +97,26 @@ define PLAYOS_SAMPLES_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 -I$(@D)/metracker/vendor \
 		-o $(@D)/metracker/bin/game $(@D)/metracker/src/main.c \
 		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
+
+	mkdir -p $(@D)/gen $(@D)/gl-wsi-demo/bin $(@D)/vulkan-wsi-demo/bin
+	$(HOST_DIR)/bin/wayland-scanner client-header \
+		$(STAGING_DIR)/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
+		$(@D)/gen/xdg-shell-client-protocol.h || exit 1
+	$(HOST_DIR)/bin/wayland-scanner private-code \
+		$(STAGING_DIR)/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
+		$(@D)/gen/xdg-shell-protocol.c || exit 1
+	if [ "$(BR2_PACKAGE_LIBGLVND)" = "y" ]; then \
+		$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 -I$(@D)/gen \
+			-o $(@D)/gl-wsi-demo/bin/game \
+			$(@D)/gl-wsi-demo/src/main.c $(@D)/gen/xdg-shell-protocol.c \
+			$(TARGET_LDFLAGS) -lplayos -lEGL -lGLESv2 -lwayland-client -lwayland-egl -lm || exit 1; \
+	fi
+	if [ "$(BR2_PACKAGE_VULKAN_LOADER)" = "y" ]; then \
+		$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 -I$(@D)/gen \
+			-o $(@D)/vulkan-wsi-demo/bin/game \
+			$(@D)/vulkan-wsi-demo/src/main.c $(@D)/gen/xdg-shell-protocol.c \
+			$(TARGET_LDFLAGS) -lplayos -lvulkan -lwayland-client -lm || exit 1; \
+	fi
 endef
 
 # Install each sample into the read-only library seed location. playos-init
@@ -237,6 +263,35 @@ define PLAYOS_SAMPLES_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/resources/mods/the_cure_for_sanity.mod
 	$(INSTALL) -D -m 0644 $(@D)/metracker/resources/mods/axelf.mod \
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/resources/mods/axelf.mod
+
+	if [ "$(BR2_PACKAGE_LIBGLVND)" = "y" ]; then \
+		$(INSTALL) -D -m 0755 $(@D)/gl-wsi-demo/bin/game \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-gl-wsi/bin/game; \
+		$(INSTALL) -D -m 0644 $(@D)/gl-wsi-demo/manifest.json \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-gl-wsi/manifest.json; \
+		$(INSTALL) -D -m 0644 $(@D)/gl-wsi-demo/assets/icon.png \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-gl-wsi/assets/icon.png; \
+		$(INSTALL) -D -m 0644 $(@D)/gl-wsi-demo/resources/quad_gles3.vs \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-gl-wsi/resources/quad_gles3.vs; \
+		$(INSTALL) -D -m 0644 $(@D)/gl-wsi-demo/resources/quad_gles3.fs \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-gl-wsi/resources/quad_gles3.fs; \
+		$(INSTALL) -D -m 0644 $(@D)/gl-wsi-demo/resources/quad_gl46.vs \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-gl-wsi/resources/quad_gl46.vs; \
+		$(INSTALL) -D -m 0644 $(@D)/gl-wsi-demo/resources/quad_gl46.fs \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-gl-wsi/resources/quad_gl46.fs; \
+	fi
+	if [ "$(BR2_PACKAGE_VULKAN_LOADER)" = "y" ]; then \
+		$(INSTALL) -D -m 0755 $(@D)/vulkan-wsi-demo/bin/game \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-vulkan-wsi/bin/game; \
+		$(INSTALL) -D -m 0644 $(@D)/vulkan-wsi-demo/manifest.json \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-vulkan-wsi/manifest.json; \
+		$(INSTALL) -D -m 0644 $(@D)/vulkan-wsi-demo/assets/icon.png \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-vulkan-wsi/assets/icon.png; \
+		$(INSTALL) -D -m 0644 $(@D)/vulkan-wsi-demo/resources/tri.vert.spv \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-vulkan-wsi/resources/tri.vert.spv; \
+		$(INSTALL) -D -m 0644 $(@D)/vulkan-wsi-demo/resources/tri.frag.spv \
+			$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-vulkan-wsi/resources/tri.frag.spv; \
+	fi
 endef
 
 $(eval $(generic-package))

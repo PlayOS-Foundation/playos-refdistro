@@ -157,7 +157,7 @@ if [ -f "$SYS_INC/raylib.h" ]; then
     for h in raymath.h rlgl.h; do
         [ -f "$SYS_INC/$h" ] && cp "$SYS_INC/$h" "$FRAMEWORK/include/"
     done
-    for pattern in 'libraylib.so*' 'libraylib.a'; do
+    for pattern in 'libraylib.so*' 'libraylib.a' 'libraylib-gl43.so*'; do
         if ls "$SYS_LIB"/$pattern >/dev/null 2>&1; then
             cp -a "$SYS_LIB"/$pattern "$FRAMEWORK/lib/"
         elif ls "$TARGET_LIB"/$pattern >/dev/null 2>&1; then
@@ -165,6 +165,7 @@ if [ -f "$SYS_INC/raylib.h" ]; then
         fi
     done
     [ -e "$FRAMEWORK/lib/libraylib.so" ] || echo "WARN: libraylib.so not found" >&2
+    [ -e "$FRAMEWORK/lib/libraylib-gl43.so" ] || echo "WARN: libraylib-gl43.so not found" >&2
     cat > "$FRAMEWORK/pkgconfig/raylib-playos.pc" <<'EOF'
 prefix=${pcfiledir}/..
 exec_prefix=${prefix}
@@ -176,6 +177,18 @@ Description: Raylib built with the PlayOS PLATFORM_PLAYOS backend
 Version: 6.0.0
 Libs: -L${libdir} -lraylib -lm
 Cflags: -I${includedir}
+EOF
+    cat > "$FRAMEWORK/pkgconfig/raylib-playos-gl43.pc" <<'EOF'
+prefix=${pcfiledir}/..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: raylib-playos-gl43
+Description: Raylib with the PlayOS PLATFORM_PLAYOS backend, desktop OpenGL 4.3 core
+Version: 6.0.0
+Libs: -L${libdir} -lraylib-gl43 -lm
+Cflags: -I${includedir} -DGRAPHICS_API_OPENGL_43
 EOF
 else
     echo "WARN: raylib.h not found in sysroot - raylib framework omitted" >&2

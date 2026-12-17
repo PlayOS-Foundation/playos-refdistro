@@ -1,12 +1,16 @@
 config BR2_PACKAGE_PLAYOS_RAYLIB
 	bool "playos-raylib"
 	select BR2_PACKAGE_ALSA_LIB
+	select BR2_PACKAGE_PLAYOS_RAYLIB_GL43
 	help
-	  Raylib 6.0 with the custom PlayOS Wayland/EGL/GLES3 backend,
-	  installed as a shared library (libraylib.so.600) plus the
-	  public headers (raylib.h, raymath.h, rlgl.h, rcamera.h).
+	  Raylib 6.0 with the custom PlayOS Wayland/EGL backend, installed as
+	  two shared libraries: libraylib.so.600 (GLES 3.0 default) plus the
+	  public headers (raylib.h, raymath.h, rlgl.h, rcamera.h), and
+	  libraylib-gl43.so.600 (desktop OpenGL 4.3 core) built by
+	  playos-raylib-gl43.
 
 	  Provides the PLATFORM_PLAYOS raylib backend as a reusable
-	  package so samples and games can render via -lraylib.
+	  package so samples and games can render via -lraylib or
+	  -lraylib-gl43.
 
 	  https://github.com/raysan5/raylib

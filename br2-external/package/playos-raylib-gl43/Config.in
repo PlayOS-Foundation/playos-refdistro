@@ -1,0 +1,6 @@
+config BR2_PACKAGE_PLAYOS_RAYLIB_GL43
+	bool
+	help
+	  Raylib 6.0 built with the PlayOS PLATFORM_PLAYOS backend targeting a
+	  desktop OpenGL 4.3 core context (libraylib-gl43.so.600). Selected
+	  automatically by playos-raylib so the image ships both raylib variants.

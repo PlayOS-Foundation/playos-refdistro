@@ -70,11 +70,25 @@ if(NOT PLAYOS_RAYLIB_SOURCE_DIR)
     set(PLAYOS_RAYLIB_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/raylib")
 endif()
 
+set(PLAYOS_RAYLIB_GL "es3" CACHE STRING "Raylib PlayOS GL variant: es3 or gl43")
+set_property(CACHE PLAYOS_RAYLIB_GL PROPERTY STRINGS es3 gl43)
+if(NOT PLAYOS_RAYLIB_GL MATCHES "^(es3|gl43)$")
+    message(FATAL_ERROR "PLAYOS_RAYLIB_GL must be 'es3' or 'gl43' (got '${PLAYOS_RAYLIB_GL}')")
+endif()
+
 set(PLATFORM "PlayOS" CACHE STRING "raylib platform" FORCE)
-set(OPENGL_VERSION "ES 3.0" CACHE STRING "raylib OpenGL version" FORCE)
+if(PLAYOS_RAYLIB_GL STREQUAL "gl43")
+    set(OPENGL_VERSION "4.3" CACHE STRING "raylib OpenGL version" FORCE)
+else()
+    set(OPENGL_VERSION "ES 3.0" CACHE STRING "raylib OpenGL version" FORCE)
+endif()
 set(BUILD_EXAMPLES OFF CACHE BOOL "Build raylib examples" FORCE)
 
 add_subdirectory(${PLAYOS_RAYLIB_SOURCE_DIR} raylib)
+
+if(PLAYOS_RAYLIB_GL STREQUAL "gl43")
+    set_target_properties(raylib PROPERTIES OUTPUT_NAME raylib-gl43)
+endif()
 
 # rcore_playos.c owns the Wayland/EGL protocol usage, so the generated
 # protocol bindings belong to the raylib target.

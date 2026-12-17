@@ -23,12 +23,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=2e0c8c4d0091d4fc625e4899bb9db12dc7698e42  # S21 close-out
+PLAYOS_SPEC_COMMIT=09d62fd80d5a0e82e8ea5dedc72d56aa353a1698  # S54 close-out + ADR-0020/S55–S59 plan
 PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profile-aware storage paths + helpers
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=c01be5fd7f3489cdde2cee2e85e9023b012e9152  # S21 local user profiles + migration + sandbox
 PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
-PLAYOS_SHELL_COMMIT=273d33893e9152bef4844a6263bc883c16076ff9  # S21 user picker + PS5-style polish
+PLAYOS_SHELL_COMMIT=ca3a8fb6bb003ffcef5ce3f71bd2ff50add8af8a  # S54 GLSL 330 shader translation (ES3)
 PLAYOS_SAMPLES_COMMIT=57353a7b27c229aec42de9ca6682a2a032ee88b3  # S53 METracker + input-demo CMakeLists
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

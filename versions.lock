@@ -23,10 +23,10 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=09d62fd80d5a0e82e8ea5dedc72d56aa353a1698  # S54 close-out + ADR-0020/S55–S59 plan
+PLAYOS_SPEC_COMMIT=8caab98e65a0f479e6b71836441621dd5cb91a7a  # S55 close-out (graphics stack enablement)
 PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profile-aware storage paths + helpers
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
-PLAYOS_INIT_COMMIT=c01be5fd7f3489cdde2cee2e85e9023b012e9152  # S21 local user profiles + migration + sandbox
+PLAYOS_INIT_COMMIT=f7126c7a3caaa275e4fccc3e71b758e721ef2514  # S55 RO Vulkan ICD + GLVND vendor Landlock paths
 PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
 PLAYOS_SHELL_COMMIT=ca3a8fb6bb003ffcef5ce3f71bd2ff50add8af8a  # S54 GLSL 330 shader translation (ES3)
 PLAYOS_SAMPLES_COMMIT=57353a7b27c229aec42de9ca6682a2a032ee88b3  # S53 METracker + input-demo CMakeLists

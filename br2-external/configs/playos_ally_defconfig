@@ -148,3 +148,8 @@ BR2_TARGET_LOCALTIME="Etc/UTC"
 
 # Internet updates: the only HTTP client in the image (S23.3)
 BR2_PACKAGE_PLAYOS_UPDATE_FETCH=y
+
+# Sprint 67: compiler cache for faster CI/local rebuilds
+BR2_CCACHE=y
+BR2_CCACHE_USE_BASEDIR=y
+BR2_CCACHE_INITIAL_SETUP="--max-size=1G"

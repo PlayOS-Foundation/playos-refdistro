@@ -8,13 +8,23 @@ on:
 jobs:
   production-build:
     name: Build production image and verify debug-free target
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.PLAYOS_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 360
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Self-hosted builder preflight
+        if: contains(vars.PLAYOS_RUNNER || '', 'playos-builder')
+        run: |
+          set -euo pipefail
+          echo "Builder: $(hostname)"
+          nproc
+          df -h .
+          command -v make git gcc tar
+          mkdir -p output/ally-production buildroot/dl cache
+          rm -rf output/tmp
       - name: Compute cache keys
         id: pins
         uses: ./.github/actions/compute-pins
@@ -39,18 +49,62 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-buildroot-dl-
 
-      - name: Cache Ally production host toolchain
-        uses: actions/cache@v4
+      - name: Prepare cache directories
+        run: |
+          mkdir -p "$HOME/.buildroot-ccache" "$HOME/.config/ccache" cache output/ally-production/build output/ally-production/host output/ally-production/target
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v4
         with:
-          path: output/ally-production/host
-          key: ${{ runner.os }}-host-ally-production-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_ally_production_defconfig') }}
+          path: |
+            ~/.buildroot-ccache
+            ~/.config/ccache
+          key: ccache-v1-${{ runner.os }}-ally-production-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_ally_production_defconfig') }}-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-host-ally-production-
-
+            ccache-v1-${{ runner.os }}-ally-production-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_ally_production_defconfig') }}-
+      - name: Restore host toolchain and build stamps
+        id: host
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            cache/host-stamps.tar
+            output/ally-production/host
+          key: host-stamps-v1-${{ runner.os }}-ally-production-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_ally_production_defconfig') }}
+      - name: Extract host build stamps
+        run: |
+          mkdir -p output/ally-production/build
+          if [ -f cache/host-stamps.tar ]; then tar -xf cache/host-stamps.tar -C output/ally-production/build; fi
       - name: Build production image
         run: |
           make ally-production-build
 
+      - name: Report ccache stats
+        if: always()
+        run: |
+          CC=output/ally-production/host/bin/ccache
+          if [ -x "$CC" ]; then "$CC" -s; fi
+          if [ -d "$HOME/.buildroot-ccache" ]; then du -sh "$HOME/.buildroot-ccache"; fi
+      - name: Package host build stamps
+        if: success()
+        run: |
+          mkdir -p cache
+          (cd output/ally-production/build && find . -mindepth 2 -maxdepth 2 -name '.stamp_*' -path './host-*' -print0 | tar --null -T - -cf ../../cache/host-stamps.tar)
+      - name: Save host toolchain cache
+        if: success() && steps.host.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            cache/host-stamps.tar
+            output/ally-production/host
+          key: ${{ steps.host.outputs.cache-primary-key }}
+      - name: Save ccache
+        if: success() && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.buildroot-ccache
+            ~/.config/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Verify debug artifacts are absent
         run: |
           set -euo pipefail

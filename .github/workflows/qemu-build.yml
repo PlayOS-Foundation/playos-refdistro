@@ -8,13 +8,23 @@ on:
 jobs:
   build-and-boot:
     name: Build and boot-check PlayOS (QEMU)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.PLAYOS_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 360
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Self-hosted builder preflight
+        if: contains(vars.PLAYOS_RUNNER || '', 'playos-builder')
+        run: |
+          set -euo pipefail
+          echo "Builder: $(hostname)"
+          nproc
+          df -h .
+          command -v make git gcc tar
+          mkdir -p output/qemu buildroot/dl cache
+          rm -rf output/tmp
       - name: Compute cache keys
         id: pins
         uses: ./.github/actions/compute-pins
@@ -39,18 +49,62 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-buildroot-dl-
 
-      - name: Cache QEMU host toolchain
-        uses: actions/cache@v4
+      - name: Prepare cache directories
+        run: |
+          mkdir -p "$HOME/.buildroot-ccache" "$HOME/.config/ccache" cache output/qemu/build output/qemu/host output/qemu/target
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v4
         with:
-          path: output/qemu/host
-          key: ${{ runner.os }}-host-qemu-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_qemu_x86_64_defconfig') }}
+          path: |
+            ~/.buildroot-ccache
+            ~/.config/ccache
+          key: ccache-v1-${{ runner.os }}-qemu-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_qemu_x86_64_defconfig') }}-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-host-qemu-
-
+            ccache-v1-${{ runner.os }}-qemu-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_qemu_x86_64_defconfig') }}-
+      - name: Restore host toolchain and build stamps
+        id: host
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            cache/host-stamps.tar
+            output/qemu/host
+          key: host-stamps-v1-${{ runner.os }}-qemu-${{ steps.pins.outputs.toolchain }}-${{ hashFiles('br2-external/configs/playos_qemu_x86_64_defconfig') }}
+      - name: Extract host build stamps
+        run: |
+          mkdir -p output/qemu/build
+          if [ -f cache/host-stamps.tar ]; then tar -xf cache/host-stamps.tar -C output/qemu/build; fi
       - name: Build QEMU image
         run: |
           make qemu-build
 
+      - name: Report ccache stats
+        if: always()
+        run: |
+          CC=output/qemu/host/bin/ccache
+          if [ -x "$CC" ]; then "$CC" -s; fi
+          if [ -d "$HOME/.buildroot-ccache" ]; then du -sh "$HOME/.buildroot-ccache"; fi
+      - name: Package host build stamps
+        if: success()
+        run: |
+          mkdir -p cache
+          (cd output/qemu/build && find . -mindepth 2 -maxdepth 2 -name '.stamp_*' -path './host-*' -print0 | tar --null -T - -cf ../../cache/host-stamps.tar)
+      - name: Save host toolchain cache
+        if: success() && steps.host.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            cache/host-stamps.tar
+            output/qemu/host
+          key: ${{ steps.host.outputs.cache-primary-key }}
+      - name: Save ccache
+        if: success() && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.buildroot-ccache
+            ~/.config/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Boot-check in QEMU
         run: |
           bash scripts/qemu-boot-check.sh --timeout 60

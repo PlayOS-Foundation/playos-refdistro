@@ -23,12 +23,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=d99a0acd143aacbaad9c775fbb01b5d6b93c9cba  # S60 implementation Result + parked checks
+PLAYOS_SPEC_COMMIT=f94ac34c71f7b4da83b388fb4cfaf2e0ada315dd  # S60 second verification pass + image rebuild
 PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profile-aware storage paths + helpers
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=f7126c7a3caaa275e4fccc3e71b758e721ef2514  # S55 RO Vulkan ICD + GLVND vendor Landlock paths
 PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
-PLAYOS_SHELL_COMMIT=06040ffd759fe0d05f22586f28fdf0d014e917e9  # S60 XMB visual system, HUD, login cards, icons
+PLAYOS_SHELL_COMMIT=36201dc950c6183178fc5f5faec72ce05e55d862  # S60 visual system + Games header fix + perf trim
 PLAYOS_SAMPLES_COMMIT=68c4998a744196cac2c57958383452b88ef42d4e  # S56 raw GL/Vulkan WSI reference samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

@@ -23,13 +23,13 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=fbd3386efea92ea66148e72c935ad2a05cf7f49e  # S62-66 profiling lane specs + S61 close-out
+PLAYOS_SPEC_COMMIT=24a25324558fa8951c4fab22650aba3f3ec01f9e  # S62/S63 metrics + profiling close-out
 PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profile-aware storage paths + helpers
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
-PLAYOS_INIT_COMMIT=f7126c7a3caaa275e4fccc3e71b758e721ef2514  # S55 RO Vulkan ICD + GLVND vendor Landlock paths
-PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
-PLAYOS_SHELL_COMMIT=d7a7357dbc2bc2687457141c7f0b42a4091b182b  # S61 screenshot albums + virtual pad default remap
-PLAYOS_SAMPLES_COMMIT=68c4998a744196cac2c57958383452b88ef42d4e  # S56 raw GL/Vulkan WSI reference samples
+PLAYOS_INIT_COMMIT=f9c8f8547ee412afc08001c42820deaa6612ad60  # S62 dev-gated PLAYOS_METRICS env
+PLAYOS_COMPOSITOR_COMMIT=c1c6430b0ab3aebe95c0cf40030a01fc75460a67  # S62 per-role PERF metrics
+PLAYOS_SHELL_COMMIT=acb1a190892e6515a14f1c1a59f48a5a84ee7864  # S62 rendered-frame PERF metrics
+PLAYOS_SAMPLES_COMMIT=a0956d2825a22efd7b9d2fc7f2bd05543687ceb0  # S62 optional PERF helper in sdk-reference
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 
 # ── Key dependencies ──────────────────────────────────────────────────────

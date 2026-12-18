@@ -31,6 +31,8 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 if [ ! -d "$SYS_INC/playos" ]; then
     fail "musl sysroot headers not found at $SYS_INC/playos"
 fi
+PERF_HEADER="$TOOLS/sdk/perf/playos_perf.h"
+[ -f "$PERF_HEADER" ] || fail "SDK perf helper missing at $PERF_HEADER"
 command -v pkg-config >/dev/null 2>&1 || fail "pkg-config is required on the host"
 
 echo "==> Exporting SDK from $OUT"
@@ -50,6 +52,7 @@ mkdir -p "$SDK/include/playos" "$SDK/lib" "$SDK/toolchain/bin" \
 
 # ── Core headers ──────────────────────────────────────────────────────────────
 cp "$SYS_INC/playos/"*.h "$SDK/include/playos/"
+cp "$PERF_HEADER" "$SDK/include/playos_perf.h"
 
 for dir in EGL GLES2 GLES3 KHR GL alsa vulkan; do
     [ -d "$SYS_INC/$dir" ] || fail "required graphics header dir missing: $SYS_INC/$dir"
@@ -279,7 +282,7 @@ else
     echo "warning: no platform-api source at $API_SRC - desktop profile incomplete" >&2
 fi
 
-echo "==> Core: $(ls "$SDK/include/playos" | wc -l | tr -d ' ') libplayos headers, $(ls "$SDK/lib" | wc -l | tr -d ' ') link inputs, $(ls "$SDK/pkgconfig" | wc -l | tr -d ' ') pkg-config files"
+echo "==> Core: $(ls "$SDK/include/playos" | wc -l | tr -d ' ') libplayos headers, $([ -f "$SDK/include/playos_perf.h" ] && echo 1 || echo 0) perf helper, $(ls "$SDK/lib" | wc -l | tr -d ' ') link inputs, $(ls "$SDK/pkgconfig" | wc -l | tr -d ' ') pkg-config files"
 echo "==> Frameworks: $([ -d "$FRAMEWORK" ] && echo raylib || echo none)"
 echo "==> Desktop profile: $(ls "$DESKTOP/install/lib" 2>/dev/null | wc -l | tr -d ' ') libplayos file(s)"
 

@@ -57,4 +57,48 @@ int devd_tar_extract(const char *tar_path, const char *dst_dir);
  * and writes a NUL-terminated id into `out` on success. */
 int devd_device_id_ensure(const char *path, char *out, size_t outsz);
 
+
+/* Sprint 63: performance metrics parsed from PERF lines or legacy logs. */
+#define DEVD_M_FPS_AVG     (1u << 0)
+#define DEVD_M_FPS_1PCT    (1u << 1)
+#define DEVD_M_FPS_0_1PCT  (1u << 2)
+#define DEVD_M_FRAME_AVG   (1u << 3)
+#define DEVD_M_FRAME_P50   (1u << 4)
+#define DEVD_M_FRAME_P95   (1u << 5)
+#define DEVD_M_FRAME_P99   (1u << 6)
+#define DEVD_M_FRAME_MAX   (1u << 7)
+#define DEVD_M_FRAMES      (1u << 8)
+#define DEVD_M_WINDOW_MS   (1u << 9)
+
+typedef struct {
+    int    valid;
+    int    source_metrics;      /* 1 = PERF JSON line, 0 = legacy line */
+    char   origin[16];
+    char   role[16];
+    char   app[128];
+    long long ts_ms;
+    long long window_ms;
+    int    frames;
+    unsigned have;              /* DEVD_M_* bits */
+    double fps_avg;
+    double fps_1pct_low;
+    double fps_0_1pct_low;
+    double frame_ms_avg;
+    double frame_ms_p50;
+    double frame_ms_p95;
+    double frame_ms_p99;
+    double frame_ms_max;
+} devd_metrics_t;
+
+int devd_parse_perf_line(const char *line, devd_metrics_t *out);
+int devd_parse_legacy_shell_line(const char *line, devd_metrics_t *out);
+int devd_parse_legacy_compositor_line(const char *line, const char *role,
+                                      devd_metrics_t *out);
+/* Reads the last matching metrics record from `path`. Structured PERF lines
+ * are preferred; with allow_legacy, shell/compositor legacy lines are used
+ * only when no PERF record matched. Returns 0 on success. */
+int devd_metrics_latest(const char *path, const char *origin, const char *role,
+                        int allow_legacy, devd_metrics_t *out);
+
 #endif /* PLAYOS_DEVD_H */
+

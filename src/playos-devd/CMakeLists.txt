@@ -6,6 +6,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 set(DEVD_SOURCES
     main.c
+    metrics.c
     sha256.c
     third_party/cjson/cJSON.c)
 
@@ -23,6 +24,7 @@ if(BUILD_TESTS)
     add_executable(test_devd
         tests/test_devd.c
         main.c
+        metrics.c
         sha256.c
         third_party/cjson/cJSON.c)
     target_include_directories(test_devd PRIVATE

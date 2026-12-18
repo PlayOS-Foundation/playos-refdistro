@@ -255,6 +255,105 @@ test_device_id(void)
     rmdir(dir);
 }
 
+static void
+test_metrics_parse(void)
+{
+    devd_metrics_t m;
+    const char *perf =
+        "PERF {\"v\":1,\"kind\":\"perf\",\"ts_ms\":123456,\"origin\":\"shell\","
+        "\"role\":\"shell\",\"window_ms\":5002,\"frames\":5,\"fps_avg\":29.59,"
+        "\"frame_ms\":{\"avg\":33.80,\"p50\":17.00,\"p95\":100.00,\"p99\":100.00,"
+        "\"max\":100.00},\"lows\":{\"fps_1pct\":10.00,\"fps_0_1pct\":10.00}}";
+    CHECK(devd_parse_perf_line(perf, &m) == 0);
+    CHECK(m.valid && m.source_metrics);
+    CHECK(strcmp(m.origin, "shell") == 0);
+    CHECK(strcmp(m.role, "shell") == 0);
+    CHECK(m.ts_ms == 123456 && m.window_ms == 5002 && m.frames == 5);
+    CHECK(m.have == (DEVD_M_FPS_AVG | DEVD_M_FPS_1PCT | DEVD_M_FPS_0_1PCT |
+                     DEVD_M_FRAME_AVG | DEVD_M_FRAME_P50 | DEVD_M_FRAME_P95 |
+                     DEVD_M_FRAME_P99 | DEVD_M_FRAME_MAX | DEVD_M_FRAMES |
+                     DEVD_M_WINDOW_MS));
+    CHECK(m.frame_ms_p50 > 16.99 && m.frame_ms_p50 < 17.01);
+    CHECK(m.fps_0_1pct_low > 9.99 && m.fps_0_1pct_low < 10.01);
+
+    CHECK(devd_parse_perf_line("not json", &m) != 0);
+    CHECK(devd_parse_perf_line("PERF {\"v\":1}", &m) != 0);
+    CHECK(devd_parse_perf_line("PERF {\"v\":1,\"kind\":\"perf\",\"ts_ms\":1", &m) != 0);
+
+    const char *legacy =
+        "[ 123.456] [INFO ] [shell] 60.0 fps (300 frames, 16.6ms/frame "
+        "p50=16.50 p95=17.100 max=22.0)";
+    CHECK(devd_parse_legacy_shell_line(legacy, &m) == 0);
+    CHECK(m.valid && !m.source_metrics);
+    CHECK(strcmp(m.origin, "shell") == 0 && strcmp(m.role, "shell") == 0);
+    CHECK((m.have & DEVD_M_FPS_AVG) && m.fps_avg > 59.9 && m.fps_avg < 60.1);
+    CHECK(m.frames == 300);
+    CHECK((m.have & DEVD_M_FRAME_P50) && (m.have & DEVD_M_FRAME_P95));
+    CHECK(!(m.have & DEVD_M_FPS_1PCT));
+    CHECK(!(m.have & DEVD_M_FRAME_AVG));
+    CHECK(devd_parse_legacy_shell_line("no fps here", &m) != 0);
+
+    const char *comp = "fps shell=12 game=45 (commits/s) present zero-copy=2 copied=3";
+    CHECK(devd_parse_legacy_compositor_line(comp, "shell", &m) == 0);
+    CHECK(m.valid && !m.source_metrics && m.fps_avg == 12.0);
+    CHECK(strcmp(m.origin, "compositor") == 0 && strcmp(m.role, "shell") == 0);
+    CHECK(devd_parse_legacy_compositor_line(comp, "game", &m) == 0);
+    CHECK(m.fps_avg == 45.0);
+    CHECK(devd_parse_legacy_compositor_line(comp, "overlay", &m) != 0);
+}
+
+static void
+test_metrics_latest(void)
+{
+    char tmpl[] = "/tmp/devd-metrics-XXXXXX";
+    char *dir = mkdtemp(tmpl);
+    char path[PATH_MAX];
+    devd_metrics_t m;
+    CHECK(dir != NULL);
+    if (!dir)
+        return;
+    snprintf(path, sizeof(path), "%s/shell.log", dir);
+
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f) {
+        fputs("[ 1.0] [INFO ] [shell] 8.0 fps (40 frames, 4.0ms/frame "
+              "p50=125.00 p95=140.00 max=150.00)\n", f);
+        fputs("garbage line\n", f);
+        fputs("PERF {\"v\":1,\"kind\":\"perf\",\"ts_ms\":10,\"origin\":\"shell\","
+              "\"role\":\"shell\",\"window_ms\":5000,\"frames\":300,\"fps_avg\":60.00,"
+              "\"frame_ms\":{\"avg\":16.67,\"p50\":16.60,\"p95\":17.10,\"p99\":18.90,"
+              "\"max\":22.00},\"lows\":{\"fps_1pct\":54.20,\"fps_0_1pct\":41.00}}\n", f);
+        fputs("PERF {broken\n", f);
+        fclose(f);
+    }
+    CHECK(devd_metrics_latest(path, "shell", "shell", 1, &m) == 0);
+    CHECK(m.source_metrics == 1);
+    CHECK(m.fps_avg > 59.9 && m.fps_avg < 60.1);
+    CHECK(devd_metrics_latest(path, "game", "game", 0, &m) != 0);
+    CHECK(devd_metrics_latest(path, "compositor", "shell", 1, &m) != 0);
+
+    snprintf(path, sizeof(path), "%s/legacy.log", dir);
+    f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f) {
+        fputs("[ 1.0] [INFO ] [shell] 8.0 fps (40 frames, 4.0ms/frame "
+              "p50=125.00 p95=140.00 max=150.00)\n", f);
+        fclose(f);
+    }
+    CHECK(devd_metrics_latest(path, "shell", "shell", 1, &m) == 0);
+    CHECK(m.source_metrics == 0);
+    CHECK(m.fps_avg > 7.9 && m.fps_avg < 8.1);
+    CHECK(devd_metrics_latest(path, "shell", "shell", 0, &m) != 0);
+
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/shell.log", dir);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/legacy.log", dir);
+    unlink(path);
+    rmdir(dir);
+}
+
 int
 main(void)
 {
@@ -268,6 +367,8 @@ main(void)
     test_paths();
     test_tar();
     test_device_id();
+    test_metrics_parse();
+    test_metrics_latest();
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

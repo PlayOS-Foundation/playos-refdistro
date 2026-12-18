@@ -20,6 +20,7 @@
 #include <ifaddrs.h>
 #include <linux/input-event-codes.h>
 #include <linux/uinput.h>
+#include <math.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -57,6 +58,7 @@
 #define DEVD_DEVICE_ID   "/data/config/device-id"
 #define DEVD_LOG_PATH    "/data/log/devd.log"
 #define DEVD_STAGING     "/data/devd/staging"
+#define DEVD_REPORTS     "/data/devd/reports"
 #define DEVD_HOTSWAP     "/data/shell-hotswap"
 #define DEVD_UPDATES     "/data/updates"
 #define DEVD_MAX_RAW     (256u * 1024u)
@@ -75,9 +77,26 @@ static int g_beacon_port = 7788;
 static int g_uinput_pad = -1;
 static int g_uinput_kbd = -1;
 static unsigned g_stream_seq = 0;
+static unsigned g_report_seq = 0;
 static char g_device_id[17];
 
 static void caps_add(cJSON *caps);
+
+/* Sprint 63 helpers (defined later) */
+static long read_long_file(const char *path);
+static int proc_cpu_rss(pid_t pid, long *ticks, long *rss_kb);
+static pid_t find_game_pid(const char *game_id);
+static int find_running_game(char *out, size_t outsz);
+static double now_monotonic_ms(void);
+static cJSON *metrics_summary_json(const devd_metrics_t *m);
+static void add_metric_value(cJSON *o, const char *key, const devd_metrics_t *m,
+                             unsigned flag, double scale);
+static cJSON *build_gpu_json(void);
+static cJSON *build_thermal_zones_json(void);
+static cJSON *build_power_json(char *profile_out, size_t profile_outsz);
+static cJSON *build_audio_json(void);
+static int write_text_atomic(const char *path, const char *text);
+static void get_perf_profile_name(char *out, size_t outsz);
 
 /* Sprint 21: local user profile helpers (defined with the screenshot code). */
 static int devd_profile_id_valid(const char *id);
@@ -1395,7 +1414,7 @@ op_hello(client_t *c, int id, cJSON *args)
                            "config_set", "games", "games_launch", "games_terminate",
                            "slots", "slots_rollback", "input_attach",
                            "input_destroy", "input", "input_seq",
-                           "crashes", "perf", "screen_stream",
+                           "crashes", "perf", "profile", "screen_stream",
                            "time", "time_sync", "time_set", "wifi"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
@@ -2290,6 +2309,13 @@ op_download(client_t *c, int id, cJSON *args)
         ok = devd_path_join("/data/log", path + 4, full, sizeof(full)) == 0;
     if (!ok && strncmp(path, "devd/", 5) == 0)
         ok = devd_path_join("/data/devd", path + 5, full, sizeof(full)) == 0;
+    if (!ok && strncmp(path, "reports/", 8) == 0) {
+        if (devd_path_join(DEVD_REPORTS, path + 8, full, sizeof(full)) != 0) {
+            send_error(c, id, "not_found", "report not found");
+            return;
+        }
+        ok = 1;
+    }
     if (!ok && strncmp(path, "screenshots/", 12) != 0) {
         send_error(c, id, "denied", "path outside allowlist");
         return;
@@ -2406,7 +2432,20 @@ op_logs(client_t *c, int id, cJSON *args)
     const char *source = jstr(args, "source");
     const char *mode = jstr(args, "mode");
     int lines = jint(args, "lines", 50);
-    const char *path = log_path_for(source);
+    char game_path[512];
+    const char *path = NULL;
+
+    if (source && strcmp(source, "game") == 0) {
+        const char *gid = jstr(args, "game_id");
+        if (!devd_game_id_valid(gid)) {
+            send_error(c, id, "bad_request", "invalid game id");
+            return;
+        }
+        snprintf(game_path, sizeof(game_path), "/data/log/game-%s-stderr.log", gid);
+        path = game_path;
+    } else {
+        path = log_path_for(source);
+    }
 
     if (!path) {
         send_error(c, id, "bad_request", "unknown log source");
@@ -2483,21 +2522,27 @@ op_logs(client_t *c, int id, cJSON *args)
     }
 
     char *lines_arr[1024];
-    int count = 0;
+    int total = 0;
     char *p = boot_start;
-    while (p && *p && count < 1024) {
+    while (p && *p) {
         char *nl = strchr(p, '\n');
         if (nl) *nl = '\0';
-        if (*p && log_line_matches(c, p)) lines_arr[count++] = p;
+        if (*p && log_line_matches(c, p)) {
+            lines_arr[total % 1024] = p;
+            total++;
+        }
         if (!nl) break;
         p = nl + 1;
     }
-    int first = count > lines ? count - lines : 0;
+    int count = total > 1024 ? 1024 : total;
+    int want = lines < count ? lines : count;
+    int start_idx = (total - want) % 1024;
     cJSON *o = response(id);
     cJSON *r = cJSON_CreateObject();
     cJSON *arr = cJSON_CreateArray();
-    for (int i = first; i < count; i++)
-        cJSON_AddItemToArray(arr, cJSON_CreateString(lines_arr[i]));
+    for (int i = 0; i < want; i++)
+        cJSON_AddItemToArray(arr,
+            cJSON_CreateString(lines_arr[(start_idx + i) % 1024]));
     cJSON_AddItemToObject(r, "lines", arr);
     cJSON_AddNullToObject(r, "stream_id");
     cJSON_AddItemToObject(o, "result", r);
@@ -2584,67 +2629,131 @@ static void
 op_bench(client_t *c, int id, cJSON *args)
 {
     int duration = jint(args, "duration_ms", 1000);
-    if (duration < 100 || duration > 60000)
+    if (duration < 100 || duration > 300000)
         duration = 1000;
-    char buf[65536];
-    double fps = 0.0, frame_ms = 0.0;
-    int found = 0;
-    long last_size = -1;
-    size_t last_n = 0;
+    const char *target_in = jstr(args, "target");
+    if (!target_in || !target_in[0])
+        target_in = "shell";
+    char target[160];
+    snprintf(target, sizeof(target), "%s", target_in);
 
-    /* FPS lines are emitted every 5 s; poll for one rather than returning
-     * zeros when the shell has only just restarted. */
-    for (int elapsed = 0; elapsed < duration && !found; elapsed += 200) {
-        FILE *f = fopen("/data/log/shell-stderr.log", "rb");
-        if (f) {
-            fseek(f, 0, SEEK_END);
-            long size = ftell(f);
-            long start = size > (long)sizeof(buf) - 1
-                             ? size - ((long)sizeof(buf) - 1) : 0;
-            fseek(f, start, SEEK_SET);
-            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-            fclose(f);
-            last_size = size;
-            last_n = n;
-            buf[n] = '\0';
-            char *p = buf;
-            while ((p = strstr(p, "fps (")) != NULL) {
-                char *q = p;
-                char *fm;
-                while (q > buf && q[-1] == ' ') q--;
-                while (q > buf && q[-1] != ' ' && q[-1] != ']') q--;
-                fm = strstr(p, "frames,");
-                if (fm) {
-                    double val = strtod(q, NULL);
-                    double ms = strtod(fm + 7, NULL);
-                    if (val > 0.0 && ms > 0.0) {
-                        fps = val;
-                        frame_ms = ms;
-                        found = 1;
-                    }
-                }
-                p += 5;
+    char primary[512] = "", fallback[512] = "";
+    const char *p_origin = NULL, *p_role = NULL;
+    const char *f_origin = NULL, *f_role = NULL;
+    int p_allow = 0, f_allow = 0;
+    char gid[128] = "";
+    pid_t pid = 0;
+
+    if (strcmp(target, "shell") == 0) {
+        snprintf(primary, sizeof(primary), "/data/log/shell-stderr.log");
+        p_origin = "shell"; p_role = "shell"; p_allow = 1;
+        pid = find_process("playos-shell");
+    } else if (strcmp(target, "compositor") == 0) {
+        snprintf(primary, sizeof(primary), "/data/log/compositor-stderr.log");
+        p_origin = "compositor"; p_role = "shell"; p_allow = 1;
+        pid = find_process("playos-compositor");
+    } else if (strcmp(target, "overlay") == 0) {
+        snprintf(primary, sizeof(primary), "/data/log/compositor-stderr.log");
+        p_origin = "compositor"; p_role = "overlay"; p_allow = 0;
+        pid = find_process("playos-overlay");
+    } else if (strcmp(target, "game") == 0 ||
+               strncmp(target, "game:", 5) == 0) {
+        if (strncmp(target, "game:", 5) == 0) {
+            snprintf(gid, sizeof(gid), "%s", target + 5);
+            if (!devd_game_id_valid(gid)) {
+                send_error(c, id, "bad_request", "invalid game id");
+                return;
             }
+        } else if (!find_running_game(gid, sizeof(gid))) {
+            send_error(c, id, "not_found", "no game running");
+            return;
         }
-        if (!found)
-            usleep(200 * 1000);
-    }
-    log_line("bench found=%d fps=%.1f frame=%.1f size=%ld n=%zu",
-             found, fps, frame_ms, last_size, last_n);
-    if (!found) {
-        send_error(c, id, "internal", "no FPS line in the bench window");
+        snprintf(primary, sizeof(primary), "/data/log/game-%s-stderr.log", gid);
+        p_origin = "game"; p_role = "game"; p_allow = 0;
+        snprintf(fallback, sizeof(fallback), "/data/log/compositor-stderr.log");
+        f_origin = "compositor"; f_role = "game"; f_allow = 1;
+        pid = find_game_pid(gid);
+    } else {
+        send_error(c, id, "bad_request", "unknown bench target");
         return;
     }
+
+    long t0 = 0, rss0 = 0;
+    int have_pid = 0;
+    if (pid > 0 && proc_cpu_rss(pid, &t0, &rss0) == 0)
+        have_pid = 1;
+    long hz = sysconf(_SC_CLK_TCK);
+    if (hz <= 0)
+        hz = 100;
+
+    devd_metrics_t res;
+    memset(&res, 0, sizeof(res));
+    int found = 0;
+    double start = now_monotonic_ms();
+    for (;;) {
+        devd_metrics_t m;
+        if (devd_metrics_latest(primary, p_origin, p_role, p_allow, &m) == 0) {
+            res = m;
+            found = 1;
+        } else if (fallback[0] &&
+                   devd_metrics_latest(fallback, f_origin, f_role, f_allow, &m) == 0) {
+            res = m;
+            found = 1;
+        }
+        double elapsed = now_monotonic_ms() - start;
+        if (elapsed >= (double)duration)
+            break;
+        double remain = (double)duration - elapsed;
+        if (remain > 200.0)
+            remain = 200.0;
+        usleep((useconds_t)(remain * 1000.0));
+    }
+    double elapsed_ms = now_monotonic_ms() - start;
+    if (elapsed_ms < 1.0)
+        elapsed_ms = 1.0;
+    if (!found) {
+        send_error(c, id, "internal", "no metrics in bench window");
+        return;
+    }
+
+    double cpu = -1.0;
+    if (have_pid) {
+        long t1 = 0, rss1 = 0;
+        if (proc_cpu_rss(pid, &t1, &rss1) == 0)
+            cpu = (double)(t1 - t0) / (double)hz / (elapsed_ms / 1000.0) * 100.0;
+    }
+
     cJSON *o = response(id);
     cJSON *r = cJSON_CreateObject();
     cJSON_AddNumberToObject(r, "duration_ms", duration);
-    cJSON_AddNumberToObject(r, "fps_avg", fps);
-    cJSON_AddNumberToObject(r, "fps_min", fps);
-    cJSON_AddNumberToObject(r, "frame_ms_avg", frame_ms);
-    cJSON_AddNumberToObject(r, "frame_ms_p95", frame_ms);
-    cJSON_AddNumberToObject(r, "cpu_percent", 0);
+    cJSON_AddStringToObject(r, "target", target);
+    cJSON_AddStringToObject(r, "source", res.source_metrics ? "metrics" : "legacy");
+    add_metric_value(r, "fps_avg", &res, DEVD_M_FPS_AVG, 1.0);
+    if ((res.have & DEVD_M_FRAME_MAX) && res.frame_ms_max > 0.0)
+        cJSON_AddNumberToObject(r, "fps_min", 1000.0 / res.frame_ms_max);
+    else
+        cJSON_AddNullToObject(r, "fps_min");
+    add_metric_value(r, "fps_1pct_low", &res, DEVD_M_FPS_1PCT, 1.0);
+    add_metric_value(r, "fps_0_1pct_low", &res, DEVD_M_FPS_0_1PCT, 1.0);
+    add_metric_value(r, "frame_ms_avg", &res, DEVD_M_FRAME_AVG, 1.0);
+    add_metric_value(r, "frame_ms_p50", &res, DEVD_M_FRAME_P50, 1.0);
+    add_metric_value(r, "frame_ms_p95", &res, DEVD_M_FRAME_P95, 1.0);
+    add_metric_value(r, "frame_ms_p99", &res, DEVD_M_FRAME_P99, 1.0);
+    add_metric_value(r, "frame_ms_max", &res, DEVD_M_FRAME_MAX, 1.0);
+    if (res.have & DEVD_M_FRAMES)
+        cJSON_AddNumberToObject(r, "frames", res.frames);
+    else
+        cJSON_AddNullToObject(r, "frames");
+    add_metric_value(r, "window_ms", &res, DEVD_M_WINDOW_MS, 1.0);
+    if (cpu >= 0.0)
+        cJSON_AddNumberToObject(r, "cpu_percent", cpu);
+    else
+        cJSON_AddNullToObject(r, "cpu_percent");
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
+    log_line("bench target=%s source=%s found=%d fps=%.1f cpu=%.1f",
+             target, res.source_metrics ? "metrics" : "legacy", found,
+             (res.have & DEVD_M_FPS_AVG) ? res.fps_avg : -1.0, cpu);
 }
 
 /* ── Sprint 41: device control ops ─────────────────────────────────── */
@@ -3685,7 +3794,10 @@ proc_cpu_rss(pid_t pid, long *ticks, long *rss_kb)
         field++;
         tok = strtok(NULL, " ");
     }
-    *ticks = utime + stime;
+    if (ticks)
+        *ticks = utime + stime;
+    if (!rss_kb)
+        return 0;
 
     snprintf(path, sizeof(path), "/proc/%d/status", (int)pid);
     *rss_kb = 0;
@@ -3748,60 +3860,516 @@ gpu_temp_c(void)
 }
 
 static double
-parse_last_fps(double *frame_ms, double *p50, double *p95, double *fmax)
+now_monotonic_ms(void)
 {
-    FILE *f = fopen("/data/log/shell-stderr.log", "rb");
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+static long long
+read_ll_file(const char *path)
+{
+    char buf[128] = {0};
+    if (read_file(path, buf, sizeof(buf)) != 0)
+        return -1;
+    char *end = NULL;
+    long long v = strtoll(buf, &end, 10);
+    if (end == buf)
+        return -1;
+    return v;
+}
+
+static pid_t
+find_game_pid(const char *game_id)
+{
+    if (!game_id || !game_id[0])
+        return 0;
+    char needle[300];
+    snprintf(needle, sizeof(needle), "/data/games/%s/", game_id);
+    DIR *d = opendir("/proc");
+    if (!d)
+        return 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9')
+            continue;
+        char path[300], cmd[1024];
+        snprintf(path, sizeof(path), "/proc/%s/cmdline", e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            continue;
+        size_t n = fread(cmd, 1, sizeof(cmd) - 1, f);
+        fclose(f);
+        if (n == 0)
+            continue;
+        cmd[n] = '\0';
+        for (size_t i = 0; i < n; i++)
+            if (cmd[i] == '\0')
+                cmd[i] = ' ';
+        if (strstr(cmd, needle)) {
+            pid_t pid = (pid_t)atoi(e->d_name);
+            closedir(d);
+            return pid;
+        }
+    }
+    closedir(d);
+    return 0;
+}
+
+static int
+find_running_game(char *out, size_t outsz)
+{
+    DIR *d = opendir("/proc");
+    if (!d || !out || outsz == 0)
+        return 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9')
+            continue;
+        char path[300], cmd[1024];
+        snprintf(path, sizeof(path), "/proc/%s/cmdline", e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            continue;
+        size_t n = fread(cmd, 1, sizeof(cmd) - 1, f);
+        fclose(f);
+        if (n == 0)
+            continue;
+        cmd[n] = '\0';
+        for (size_t i = 0; i < n; i++)
+            if (cmd[i] == '\0')
+                cmd[i] = ' ';
+        char *p = strstr(cmd, "/data/games/");
+        if (p) {
+            p += strlen("/data/games/");
+            char id[128];
+            size_t o = 0;
+            while (*p && *p != '/' && *p != ' ' && o + 1 < sizeof(id))
+                id[o++] = *p++;
+            id[o] = '\0';
+            if (*p == '/' && devd_game_id_valid(id)) {
+                snprintf(out, outsz, "%s", id);
+                closedir(d);
+                return 1;
+            }
+        }
+    }
+    closedir(d);
+    return 0;
+}
+
+static void
+add_metric_value(cJSON *o, const char *key, const devd_metrics_t *m,
+                 unsigned flag, double scale)
+{
+    if (m && (m->have & flag)) {
+        double v = 0.0;
+        switch (flag) {
+        case DEVD_M_FPS_AVG:    v = m->fps_avg; break;
+        case DEVD_M_FPS_1PCT:   v = m->fps_1pct_low; break;
+        case DEVD_M_FPS_0_1PCT: v = m->fps_0_1pct_low; break;
+        case DEVD_M_FRAME_AVG:  v = m->frame_ms_avg; break;
+        case DEVD_M_FRAME_P50:  v = m->frame_ms_p50; break;
+        case DEVD_M_FRAME_P95:  v = m->frame_ms_p95; break;
+        case DEVD_M_FRAME_P99:  v = m->frame_ms_p99; break;
+        case DEVD_M_FRAME_MAX:  v = m->frame_ms_max; break;
+        case DEVD_M_WINDOW_MS:  v = (double)m->window_ms; break;
+        default: break;
+        }
+        cJSON_AddNumberToObject(o, key, v * scale);
+    } else {
+        cJSON_AddNullToObject(o, key);
+    }
+}
+
+static cJSON *
+metrics_summary_json(const devd_metrics_t *m)
+{
+    if (!m || !m->valid)
+        return NULL;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "source", m->source_metrics ? "metrics" : "legacy");
+    if (m->app[0])
+        cJSON_AddStringToObject(o, "app", m->app);
+    add_metric_value(o, "fps_avg", m, DEVD_M_FPS_AVG, 1.0);
+    if ((m->have & DEVD_M_FRAME_MAX) && m->frame_ms_max > 0.0)
+        cJSON_AddNumberToObject(o, "fps_min", 1000.0 / m->frame_ms_max);
+    else
+        cJSON_AddNullToObject(o, "fps_min");
+    add_metric_value(o, "fps_1pct_low", m, DEVD_M_FPS_1PCT, 1.0);
+    add_metric_value(o, "fps_0_1pct_low", m, DEVD_M_FPS_0_1PCT, 1.0);
+    add_metric_value(o, "frame_ms_avg", m, DEVD_M_FRAME_AVG, 1.0);
+    add_metric_value(o, "frame_ms_p50", m, DEVD_M_FRAME_P50, 1.0);
+    add_metric_value(o, "frame_ms_p95", m, DEVD_M_FRAME_P95, 1.0);
+    add_metric_value(o, "frame_ms_p99", m, DEVD_M_FRAME_P99, 1.0);
+    add_metric_value(o, "frame_ms_max", m, DEVD_M_FRAME_MAX, 1.0);
+    if (m->have & DEVD_M_FRAMES)
+        cJSON_AddNumberToObject(o, "frames", m->frames);
+    else
+        cJSON_AddNullToObject(o, "frames");
+    add_metric_value(o, "window_ms", m, DEVD_M_WINDOW_MS, 1.0);
+    return o;
+}
+
+static long
+gpu_mclk_mhz(void)
+{
+    FILE *f = fopen("/sys/class/drm/card0/device/pp_dpm_mclk", "r");
     if (!f)
         return -1;
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    long start = size > 200000 ? size - 200000 : 0;
-    fseek(f, start, SEEK_SET);
-    char *buf = malloc(200001);
-    if (!buf) {
-        fclose(f);
+    char buf[256];
+    long mhz = -1;
+    while (fgets(buf, sizeof(buf), f)) {
+        if (strchr(buf, '*')) {
+            char *p = strstr(buf, "Mhz");
+            if (p) {
+                char *q = p;
+                while (q > buf && q[-1] == ' ') q--;
+                char *start = q;
+                while (start > buf && start[-1] >= '0' && start[-1] <= '9') start--;
+                mhz = strtol(start, NULL, 10);
+            }
+        }
+    }
+    fclose(f);
+    return mhz;
+}
+
+static cJSON *
+build_gpu_json(void)
+{
+    cJSON *gpu = cJSON_CreateObject();
+    long busy = read_long_file("/sys/class/drm/card0/device/gpu_busy_percent");
+    long sclk = gpu_clock_mhz();
+    long mclk = gpu_mclk_mhz();
+    long temp = gpu_temp_c();
+    long long vram_used = read_ll_file("/sys/class/drm/card0/device/mem_info_vram_used");
+    long long vram_total = read_ll_file("/sys/class/drm/card0/device/mem_info_vram_total");
+
+    if (busy >= 0) cJSON_AddNumberToObject(gpu, "busy_percent", busy);
+    else cJSON_AddNullToObject(gpu, "busy_percent");
+    if (sclk >= 0) cJSON_AddNumberToObject(gpu, "clock_mhz", sclk);
+    else cJSON_AddNullToObject(gpu, "clock_mhz");
+    if (mclk >= 0) cJSON_AddNumberToObject(gpu, "mclk_mhz", mclk);
+    else cJSON_AddNullToObject(gpu, "mclk_mhz");
+    if (vram_used >= 0) cJSON_AddNumberToObject(gpu, "vram_used_kb", (double)(vram_used / 1024));
+    else cJSON_AddNullToObject(gpu, "vram_used_kb");
+    if (vram_total >= 0) cJSON_AddNumberToObject(gpu, "vram_total_kb", (double)(vram_total / 1024));
+    else cJSON_AddNullToObject(gpu, "vram_total_kb");
+    if (temp >= 0) cJSON_AddNumberToObject(gpu, "temp_c", temp);
+    else cJSON_AddNullToObject(gpu, "temp_c");
+
+    const char *gm_path = "/sys/class/drm/card0/device/gpu_metrics";
+    FILE *gf = fopen(gm_path, "rb");
+    if (gf) {
+        unsigned char b[64];
+        size_t n = fread(b, 1, sizeof(b), gf);
+        fclose(gf);
+        if (n >= 4) {
+            cJSON *gm = cJSON_CreateObject();
+            cJSON_AddNumberToObject(gm, "structure_size",
+                                    (double)((unsigned)b[0] | ((unsigned)b[1] << 8)));
+            cJSON_AddNumberToObject(gm, "format_revision", (double)b[2]);
+            cJSON_AddNumberToObject(gm, "content_revision", (double)b[3]);
+            cJSON_AddNumberToObject(gm, "bytes", (double)n);
+            cJSON_AddItemToObject(gpu, "gpu_metrics", gm);
+        } else {
+            cJSON_AddNullToObject(gpu, "gpu_metrics");
+        }
+    } else {
+        cJSON_AddNullToObject(gpu, "gpu_metrics");
+    }
+    return gpu;
+}
+
+static cJSON *
+build_thermal_zones_json(void)
+{
+    DIR *d = opendir("/sys/class/thermal");
+    if (!d)
+        return NULL;
+    cJSON *arr = cJSON_CreateArray();
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strncmp(e->d_name, "thermal_zone", 12) != 0)
+            continue;
+        char tpath[512], type[128] = "";
+        snprintf(tpath, sizeof(tpath), "/sys/class/thermal/%s/type", e->d_name);
+        (void)read_file(tpath, type, sizeof(type));
+        type[strcspn(type, "\r\n")] = '\0';
+        snprintf(tpath, sizeof(tpath), "/sys/class/thermal/%s/temp", e->d_name);
+        long long raw = read_ll_file(tpath);
+        if (raw < 0)
+            continue;
+        cJSON *z = cJSON_CreateObject();
+        cJSON_AddStringToObject(z, "type", type[0] ? type : "unknown");
+        cJSON_AddNumberToObject(z, "temp_c", (double)raw / 1000.0);
+        cJSON_AddItemToArray(arr, z);
+    }
+    closedir(d);
+    if (cJSON_GetArraySize(arr) == 0) {
+        cJSON_Delete(arr);
+        return NULL;
+    }
+    return arr;
+}
+
+static void
+get_perf_profile_name(char *out, size_t outsz)
+{
+    char buf[64] = "";
+    snprintf(out, outsz, "balanced");
+    if (read_file("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference",
+                  buf, sizeof(buf)) != 0)
+        return;
+    buf[strcspn(buf, "\r\n")] = '\0';
+    if (strcmp(buf, "power") == 0 || strcmp(buf, "balance_power") == 0)
+        snprintf(out, outsz, "power_save");
+    else if (strcmp(buf, "performance") == 0)
+        snprintf(out, outsz, "performance");
+}
+
+static cJSON *
+build_power_json(char *profile_out, size_t profile_outsz)
+{
+    char prof[32];
+    get_perf_profile_name(prof, sizeof(prof));
+    if (profile_out && profile_outsz)
+        snprintf(profile_out, profile_outsz, "%s", prof);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "performance_profile", prof);
+
+    char chosen[256] = "";
+    DIR *d = opendir("/sys/class/power_supply");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (e->d_name[0] == '.')
+                continue;
+            char p[512], type[64] = "";
+            snprintf(p, sizeof(p), "/sys/class/power_supply/%s/type", e->d_name);
+            (void)read_file(p, type, sizeof(type));
+            type[strcspn(type, "\r\n")] = '\0';
+            if (!chosen[0] || strcmp(type, "Battery") == 0) {
+                snprintf(chosen, sizeof(chosen), "%s", e->d_name);
+                if (strcmp(type, "Battery") == 0)
+                    break;
+            }
+        }
+        closedir(d);
+    }
+    if (!chosen[0]) {
+        cJSON_AddNullToObject(o, "status");
+        cJSON_AddNullToObject(o, "capacity_percent");
+        cJSON_AddNullToObject(o, "power_now_uw");
+        cJSON_AddNullToObject(o, "current_now_ua");
+        cJSON_AddNullToObject(o, "voltage_now_uv");
+        return o;
+    }
+    char p[512], buf[128] = "";
+    snprintf(p, sizeof(p), "/sys/class/power_supply/%s/status", chosen);
+    if (read_file(p, buf, sizeof(buf)) == 0) {
+        buf[strcspn(buf, "\r\n")] = '\0';
+        cJSON_AddStringToObject(o, "status", buf);
+    } else {
+        cJSON_AddNullToObject(o, "status");
+    }
+    struct { const char *file; const char *key; } fields[] = {
+        { "capacity", "capacity_percent" },
+        { "power_now", "power_now_uw" },
+        { "current_now", "current_now_ua" },
+        { "voltage_now", "voltage_now_uv" },
+    };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        snprintf(p, sizeof(p), "/sys/class/power_supply/%s/%s", chosen, fields[i].file);
+        long long v = read_ll_file(p);
+        if (v >= 0)
+            cJSON_AddNumberToObject(o, fields[i].key, (double)v);
+        else
+            cJSON_AddNullToObject(o, fields[i].key);
+    }
+    return o;
+}
+
+static void
+parse_alsa_params(const char *path, int *rate, int *period, int *buffer)
+{
+    FILE *f = fopen(path, "r");
+    char line[256];
+    *rate = *period = *buffer = -1;
+    if (!f)
+        return;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "rate:", 5) == 0)
+            *rate = atoi(line + 5);
+        else if (strncmp(line, "period_size:", 12) == 0)
+            *period = atoi(line + 12);
+        else if (strncmp(line, "buffer_size:", 12) == 0)
+            *buffer = atoi(line + 12);
+    }
+    fclose(f);
+}
+
+static cJSON *
+build_audio_json(void)
+{
+    DIR *as = opendir("/proc/asound");
+    if (!as)
+        return NULL;
+    cJSON *o = cJSON_CreateObject();
+    cJSON *pcms = cJSON_CreateArray();
+    int xruns = 0;
+    struct dirent *ce;
+    while ((ce = readdir(as)) != NULL && cJSON_GetArraySize(pcms) < 32) {
+        if (strncmp(ce->d_name, "card", 4) != 0)
+            continue;
+        char cdir[520];
+        snprintf(cdir, sizeof(cdir), "/proc/asound/%.*s", 255, ce->d_name);
+        DIR *cd = opendir(cdir);
+        if (!cd)
+            continue;
+        struct dirent *pe;
+        while ((pe = readdir(cd)) != NULL && cJSON_GetArraySize(pcms) < 32) {
+            if (strncmp(pe->d_name, "pcm", 3) != 0)
+                continue;
+            char pdir[800];
+            snprintf(pdir, sizeof(pdir), "%s/%.*s", cdir, 255, pe->d_name);
+            DIR *pd = opendir(pdir);
+            if (!pd)
+                continue;
+            struct dirent *se;
+            while ((se = readdir(pd)) != NULL && cJSON_GetArraySize(pcms) < 32) {
+                if (strncmp(se->d_name, "sub", 3) != 0)
+                    continue;
+                char spath[1400], state[64] = "";
+                snprintf(spath, sizeof(spath), "%s/%.*s/%.*s/status",
+                         pdir, 255, pe->d_name, 255, se->d_name);
+                FILE *sf = fopen(spath, "r");
+                if (sf) {
+                    char line[256];
+                    while (fgets(line, sizeof(line), sf)) {
+                        if (strncmp(line, "state:", 6) == 0) {
+                            char *v = line + 6;
+                            while (*v == ' ' || *v == '\t') v++;
+                            snprintf(state, sizeof(state), "%s", v);
+                            state[strcspn(state, "\r\n")] = '\0';
+                        }
+                    }
+                    fclose(sf);
+                }
+                int rate = -1, period = -1, buffer = -1;
+                snprintf(spath, sizeof(spath), "%s/%.*s/%.*s/hw_params",
+                         pdir, 255, pe->d_name, 255, se->d_name);
+                parse_alsa_params(spath, &rate, &period, &buffer);
+                int is_xrun = state[0] &&
+                    (strstr(state, "XRUN") || strstr(state, "xrun"));
+                if (is_xrun)
+                    xruns++;
+                cJSON *pcm = cJSON_CreateObject();
+                cJSON_AddStringToObject(pcm, "card", ce->d_name);
+                cJSON_AddStringToObject(pcm, "pcm", pe->d_name);
+                cJSON_AddStringToObject(pcm, "sub", se->d_name);
+                cJSON_AddStringToObject(pcm, "state", state);
+                if (rate >= 0) cJSON_AddNumberToObject(pcm, "rate", rate);
+                else cJSON_AddNullToObject(pcm, "rate");
+                if (period >= 0) cJSON_AddNumberToObject(pcm, "period_size", period);
+                else cJSON_AddNullToObject(pcm, "period_size");
+                if (buffer >= 0) cJSON_AddNumberToObject(pcm, "buffer_size", buffer);
+                else cJSON_AddNullToObject(pcm, "buffer_size");
+                cJSON_AddItemToArray(pcms, pcm);
+            }
+            closedir(pd);
+        }
+        closedir(cd);
+    }
+    closedir(as);
+    cJSON_AddNumberToObject(o, "xruns", xruns);
+    cJSON_AddItemToObject(o, "pcms", pcms);
+    return o;
+}
+
+static int
+write_text_atomic(const char *path, const char *text)
+{
+    char tmp[PATH_MAX];
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
+        return -1;
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    size_t len = strlen(text);
+    int ok = fwrite(text, 1, len, f) == len;
+    fflush(f);
+    fsync(fileno(f));
+    ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        unlink(tmp);
         return -1;
     }
-    size_t n = fread(buf, 1, 200000, f);
-    fclose(f);
-    buf[n] = '\0';
-    double fps = -1;
-    char *p = NULL;
-    for (char *q = buf; (q = strstr(q, "fps (")) != NULL; p = q, q++);
-    if (p) {
-        char *num = p;
-        while (num > buf && num[-1] == ' ') num--;
-        char *startn = num;
-        while (startn > buf && ((startn[-1] >= '0' && startn[-1] <= '9') ||
-                                startn[-1] == '.'))
-            startn--;
-        fps = strtod(startn, NULL);
-        char *fm = strstr(p, "ms/frame");
-        if (fm) {
-            char *q = fm;
-            while (q > p && ((q[-1] >= '0' && q[-1] <= '9') || q[-1] == '.'))
-                q--;
-            *frame_ms = strtod(q, NULL);
+    return 0;
+}
+
+struct perf_game_slot {
+    char  id[128];
+    char  name[128];
+    char  version[64];
+    pid_t pid;
+    long  t0;
+    int   have_t0;
+};
+
+static int
+scan_perf_games(struct perf_game_slot *arr, int max)
+{
+    int count = 0;
+    DIR *d = opendir("/data/games");
+    if (!d)
+        return 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && count < max) {
+        if (e->d_name[0] == '.')
+            continue;
+        char path[512];
+        snprintf(path, sizeof(path), "/data/games/%s/manifest.json", e->d_name);
+        FILE *f = fopen(path, "rb");
+        if (!f)
+            continue;
+        char buf[8192];
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        buf[n] = '\0';
+        cJSON *m = cJSON_Parse(buf);
+        if (!m)
+            continue;
+        const char *gid = jstr(m, "id");
+        const char *name = jstr(m, "name");
+        const char *ver = jstr(m, "version");
+        if (gid && devd_game_id_valid(gid)) {
+            memset(&arr[count], 0, sizeof(arr[count]));
+            snprintf(arr[count].id, sizeof(arr[count].id), "%s", gid);
+            snprintf(arr[count].name, sizeof(arr[count].name), "%s",
+                     name ? name : gid);
+            snprintf(arr[count].version, sizeof(arr[count].version), "%s",
+                     ver ? ver : "");
+            arr[count].pid = find_game_pid(gid);
+            count++;
         }
-        char *r50 = strstr(p, "p50=");
-        char *r95 = strstr(p, "p95=");
-        char *rmx = strstr(p, "max=");
-        *p50 = r50 ? strtod(r50 + 4, NULL) : -1;
-        *p95 = r95 ? strtod(r95 + 4, NULL) : -1;
-        *fmax = rmx ? strtod(rmx + 4, NULL) : -1;
+        cJSON_Delete(m);
     }
-    free(buf);
-    return fps;
+    closedir(d);
+    return count;
 }
 
 static void
 op_perf(client_t *c, int id, cJSON *args)
 {
     (void)args;
-    double frame_ms = -1, p50 = -1, p95 = -1, fmax = -1;
-    double fps = parse_last_fps(&frame_ms, &p50, &p95, &fmax);
+    devd_metrics_t shell_m;
+    int have_shell = devd_metrics_latest("/data/log/shell-stderr.log",
+                                          "shell", "shell", 1, &shell_m) == 0;
 
-    const char *names[] = { "playos-shell", "playos-compositor", "playos-overlay" };
+    const char *names[3] = { "playos-shell", "playos-compositor", "playos-overlay" };
     pid_t pids[3];
     long t0[3] = {0}, rss[3] = {0};
     for (int i = 0; i < 3; i++) {
@@ -3809,20 +4377,45 @@ op_perf(client_t *c, int id, cJSON *args)
         if (pids[i] > 0)
             (void)proc_cpu_rss(pids[i], &t0[i], &rss[i]);
     }
+
+    struct perf_game_slot games_s[16];
+    int ngames = scan_perf_games(games_s, 16);
+    for (int i = 0; i < ngames; i++) {
+        if (games_s[i].pid > 0 &&
+            proc_cpu_rss(games_s[i].pid, &games_s[i].t0, NULL) == 0)
+            games_s[i].have_t0 = 1;
+    }
+
     usleep(250 * 1000);
     long hz = sysconf(_SC_CLK_TCK);
-    if (hz <= 0) hz = 100;
+    if (hz <= 0)
+        hz = 100;
 
     cJSON *o = response(id);
     cJSON *r = cJSON_CreateObject();
-    if (fps >= 0)
-        cJSON_AddNumberToObject(r, "fps_avg", fps);
-    else
-        cJSON_AddNullToObject(r, "fps_avg");
-    if (frame_ms >= 0) cJSON_AddNumberToObject(r, "frame_ms_avg", frame_ms);
-    if (p50 >= 0) cJSON_AddNumberToObject(r, "frame_ms_p50", p50);
-    if (p95 >= 0) cJSON_AddNumberToObject(r, "frame_ms_p95", p95);
-    if (fmax >= 0) cJSON_AddNumberToObject(r, "frame_ms_max", fmax);
+    if (have_shell) {
+        add_metric_value(r, "fps_avg", &shell_m, DEVD_M_FPS_AVG, 1.0);
+        if ((shell_m.have & DEVD_M_FRAME_MAX) && shell_m.frame_ms_max > 0.0)
+            cJSON_AddNumberToObject(r, "fps_min", 1000.0 / shell_m.frame_ms_max);
+        else
+            cJSON_AddNullToObject(r, "fps_min");
+        add_metric_value(r, "fps_1pct_low", &shell_m, DEVD_M_FPS_1PCT, 1.0);
+        add_metric_value(r, "fps_0_1pct_low", &shell_m, DEVD_M_FPS_0_1PCT, 1.0);
+        add_metric_value(r, "frame_ms_avg", &shell_m, DEVD_M_FRAME_AVG, 1.0);
+        add_metric_value(r, "frame_ms_p50", &shell_m, DEVD_M_FRAME_P50, 1.0);
+        add_metric_value(r, "frame_ms_p95", &shell_m, DEVD_M_FRAME_P95, 1.0);
+        add_metric_value(r, "frame_ms_p99", &shell_m, DEVD_M_FRAME_P99, 1.0);
+        add_metric_value(r, "frame_ms_max", &shell_m, DEVD_M_FRAME_MAX, 1.0);
+        cJSON_AddStringToObject(r, "source",
+                                shell_m.source_metrics ? "metrics" : "legacy");
+    } else {
+        const char *keys[] = { "fps_avg", "fps_min", "fps_1pct_low",
+                               "fps_0_1pct_low", "frame_ms_avg", "frame_ms_p50",
+                               "frame_ms_p95", "frame_ms_p99", "frame_ms_max" };
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+            cJSON_AddNullToObject(r, keys[i]);
+        cJSON_AddNullToObject(r, "source");
+    }
 
     cJSON *services = cJSON_CreateArray();
     for (int i = 0; i < 3; i++) {
@@ -3841,20 +4434,481 @@ op_perf(client_t *c, int id, cJSON *args)
     }
     cJSON_AddItemToObject(r, "services", services);
 
-    cJSON *gpu = cJSON_CreateObject();
-    long busy = read_long_file("/sys/class/drm/card0/device/gpu_busy_percent");
-    long clock = gpu_clock_mhz();
-    long temp = gpu_temp_c();
-    if (busy >= 0) cJSON_AddNumberToObject(gpu, "busy_percent", busy);
-    else cJSON_AddNullToObject(gpu, "busy_percent");
-    if (clock >= 0) cJSON_AddNumberToObject(gpu, "clock_mhz", clock);
-    else cJSON_AddNullToObject(gpu, "clock_mhz");
-    if (temp >= 0) cJSON_AddNumberToObject(gpu, "temp_c", temp);
-    else cJSON_AddNullToObject(gpu, "temp_c");
+    cJSON *games = cJSON_CreateArray();
+    for (int i = 0; i < ngames; i++) {
+        cJSON *g = cJSON_CreateObject();
+        cJSON_AddStringToObject(g, "id", games_s[i].id);
+        cJSON_AddStringToObject(g, "name", games_s[i].name);
+        cJSON_AddStringToObject(g, "version", games_s[i].version);
+        int running = games_s[i].pid > 0;
+        cJSON_AddBoolToObject(g, "running", running);
+        cJSON_AddNumberToObject(g, "pid", running ? games_s[i].pid : 0);
+        if (running && games_s[i].have_t0) {
+            long t1 = 0, rss1 = 0;
+            if (proc_cpu_rss(games_s[i].pid, &t1, &rss1) == 0) {
+                cJSON_AddNumberToObject(g, "cpu_percent",
+                    (double)(t1 - games_s[i].t0) / (double)hz / 0.25 * 100.0);
+                cJSON_AddNumberToObject(g, "rss_kb", rss1);
+            } else {
+                cJSON_AddNullToObject(g, "cpu_percent");
+                cJSON_AddNullToObject(g, "rss_kb");
+            }
+        } else {
+            cJSON_AddNullToObject(g, "cpu_percent");
+            cJSON_AddNullToObject(g, "rss_kb");
+        }
+        devd_metrics_t gm;
+        int have_gm = 0;
+        char glog[512];
+        snprintf(glog, sizeof(glog), "/data/log/game-%s-stderr.log", games_s[i].id);
+        if (devd_metrics_latest(glog, "game", "game", 0, &gm) == 0)
+            have_gm = 1;
+        else if (running &&
+                 devd_metrics_latest("/data/log/compositor-stderr.log",
+                                     "compositor", "game", 1, &gm) == 0)
+            have_gm = 1;
+        cJSON *gmj = have_gm ? metrics_summary_json(&gm) : NULL;
+        if (gmj) cJSON_AddItemToObject(g, "metrics", gmj);
+        else cJSON_AddNullToObject(g, "metrics");
+        cJSON_AddItemToArray(games, g);
+    }
+    cJSON_AddItemToObject(r, "games", games);
+
+    cJSON *gpu = build_gpu_json();
     cJSON_AddItemToObject(r, "gpu", gpu);
+
+    cJSON *zones = build_thermal_zones_json();
+    if (zones) cJSON_AddItemToObject(r, "thermal_zones", zones);
+    else cJSON_AddNullToObject(r, "thermal_zones");
+
+    char prof[32];
+    cJSON *power = build_power_json(prof, sizeof(prof));
+    cJSON_AddItemToObject(r, "power", power);
+    cJSON_AddStringToObject(r, "performance_profile", prof);
+
+    cJSON *audio = build_audio_json();
+    if (audio) cJSON_AddItemToObject(r, "audio", audio);
+    else cJSON_AddNullToObject(r, "audio");
 
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
+}
+
+/* ── Sprint 63: profile report capture ────────────────────────────── */
+
+static cJSON *
+build_sensors_json(void)
+{
+    cJSON *s = cJSON_CreateObject();
+    cJSON_AddItemToObject(s, "gpu", build_gpu_json());
+    cJSON *zones = build_thermal_zones_json();
+    if (zones) cJSON_AddItemToObject(s, "thermal_zones", zones);
+    else cJSON_AddNullToObject(s, "thermal_zones");
+    char prof[32];
+    cJSON_AddItemToObject(s, "power", build_power_json(prof, sizeof(prof)));
+    cJSON *audio = build_audio_json();
+    if (audio) cJSON_AddItemToObject(s, "audio", audio);
+    else cJSON_AddNullToObject(s, "audio");
+    return s;
+}
+
+static cJSON *
+build_profile_context(const char *perf_profile)
+{
+    cJSON *ctx = cJSON_CreateObject();
+    if (g_device_id[0])
+        cJSON_AddStringToObject(ctx, "device_id", g_device_id);
+    else
+        cJSON_AddNullToObject(ctx, "device_id");
+
+    char model[128] = "unknown";
+    if (read_file("/sys/class/dmi/id/product_name", model, sizeof(model)) == 0)
+        model[strcspn(model, "\r\n")] = '\0';
+    cJSON_AddStringToObject(ctx, "model", model);
+
+    if (access("/etc/playos/build-info", R_OK) == 0) {
+        char ver[64] = "unknown", spec[64] = "unknown", shellv[64] = "unknown";
+        read_key("/etc/playos/build-info", "PLAYOS_VERSION", ver, sizeof(ver));
+        read_key("/etc/playos/build-info", "PLAYOS_SPEC_COMMIT", spec, sizeof(spec));
+        read_key("/etc/playos/build-info", "PLAYOS_SHELL_COMMIT", shellv, sizeof(shellv));
+        cJSON *bi = cJSON_CreateObject();
+        cJSON_AddStringToObject(bi, "version", ver);
+        cJSON_AddStringToObject(bi, "spec", spec);
+        cJSON_AddStringToObject(bi, "shell", shellv);
+        cJSON_AddItemToObject(ctx, "image", bi);
+    } else {
+        cJSON_AddNullToObject(ctx, "image");
+    }
+
+    {
+        char pid[64], pname[128] = "", pcolor[32] = "";
+        int guest;
+        devd_active_profile_id(pid, sizeof(pid));
+        guest = strcmp(pid, "guest") == 0;
+        if (!guest)
+            (void)devd_profile_lookup(pid, pname, sizeof(pname), pcolor, sizeof(pcolor));
+        cJSON *prof = cJSON_CreateObject();
+        cJSON_AddStringToObject(prof, "id", pid);
+        cJSON_AddStringToObject(prof, "name",
+                                guest ? "Guest" : (pname[0] ? pname : pid));
+        cJSON_AddStringToObject(prof, "color",
+                                guest ? "slate" : (pcolor[0] ? pcolor : "blue"));
+        cJSON_AddBoolToObject(prof, "guest", guest);
+        cJSON_AddItemToObject(ctx, "profile", prof);
+    }
+    cJSON_AddStringToObject(ctx, "performance_profile", perf_profile);
+    char pp[32];
+    cJSON_AddItemToObject(ctx, "power", build_power_json(pp, sizeof(pp)));
+    return ctx;
+}
+
+static cJSON *
+build_profile_summary(devd_metrics_t latest[3], int have[3],
+                      double max_temp, double peak_cpu)
+{
+    cJSON *sum = cJSON_CreateObject();
+    static const char *const roles[3] = { "shell", "game", "overlay" };
+    for (int i = 0; i < 3; i++) {
+        if (!have[i])
+            continue;
+        cJSON *m = metrics_summary_json(&latest[i]);
+        if (m)
+            cJSON_AddItemToObject(sum, roles[i], m);
+    }
+    if (max_temp >= 0.0)
+        cJSON_AddNumberToObject(sum, "max_gpu_temp_c", max_temp);
+    else
+        cJSON_AddNullToObject(sum, "max_gpu_temp_c");
+    if (peak_cpu >= 0.0)
+        cJSON_AddNumberToObject(sum, "cpu_percent", peak_cpu);
+    else
+        cJSON_AddNullToObject(sum, "cpu_percent");
+    return sum;
+}
+
+static void
+profile_retention_prune(void)
+{
+    DIR *d = opendir(DEVD_REPORTS);
+    if (!d)
+        return;
+    struct ent { char name[128]; time_t mt; } ents[256];
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && n < 256) {
+        if (strncmp(e->d_name, "p-", 2) != 0 || strstr(e->d_name, ".json") == NULL)
+            continue;
+        char p[512];
+        struct stat st;
+        snprintf(p, sizeof(p), "%s/%s", DEVD_REPORTS, e->d_name);
+        if (stat(p, &st) != 0)
+            continue;
+        snprintf(ents[n].name, sizeof(ents[n].name), "%.*s", 127, e->d_name);
+        ents[n].mt = st.st_mtime;
+        n++;
+    }
+    closedir(d);
+    /* Simple selection sort descending by mtime. */
+    for (int i = 0; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (ents[j].mt > ents[i].mt) {
+                struct ent tmp = ents[i];
+                ents[i] = ents[j];
+                ents[j] = tmp;
+            }
+        }
+    }
+    for (int i = 20; i < n; i++) {
+        char p[512];
+        snprintf(p, sizeof(p), "%s/%s", DEVD_REPORTS, ents[i].name);
+        unlink(p);
+        char csv[512];
+        snprintf(csv, sizeof(csv), "%s/%.*s.csv",
+                 DEVD_REPORTS,
+                 (int)(strlen(ents[i].name) - 5), ents[i].name);
+        unlink(csv);
+    }
+}
+
+static void
+op_profile(client_t *c, int id, cJSON *args)
+{
+    int duration = jint(args, "duration_ms", 10000);
+    if (duration < 1000)
+        duration = 1000;
+    if (duration > 300000)
+        duration = 300000;
+    const char *label_in = jstr(args, "label");
+    char label[128] = "";
+    if (label_in)
+        snprintf(label, sizeof(label), "%.127s", label_in);
+
+    int want[3] = { 1, 1, 1 };
+    cJSON *targets = cJSON_GetObjectItemCaseSensitive(args, "targets");
+    if (targets) {
+        if (!cJSON_IsArray(targets)) {
+            send_error(c, id, "bad_request", "targets must be an array");
+            return;
+        }
+        want[0] = want[1] = want[2] = 0;
+        cJSON *it;
+        cJSON_ArrayForEach(it, targets) {
+            if (!cJSON_IsString(it) || !it->valuestring) {
+                send_error(c, id, "bad_request", "invalid targets entry");
+                return;
+            }
+            if (strcmp(it->valuestring, "shell") == 0) want[0] = 1;
+            else if (strcmp(it->valuestring, "game") == 0) want[1] = 1;
+            else if (strcmp(it->valuestring, "overlay") == 0) want[2] = 1;
+            else {
+                send_error(c, id, "bad_request", "invalid targets entry");
+                return;
+            }
+        }
+    }
+
+    if (mkdir_p(DEVD_REPORTS) != 0) {
+        send_error(c, id, "internal", "cannot create reports dir");
+        return;
+    }
+
+    char report_id[64];
+    time_t now_epoch = time(NULL);
+    snprintf(report_id, sizeof(report_id), "p-%ld-%u", (long)now_epoch,
+             ++g_report_seq);
+    char json_path[256], csv_path[256], json_tmp[300], csv_tmp[300];
+    snprintf(json_path, sizeof(json_path), "%s/%s.json", DEVD_REPORTS, report_id);
+    snprintf(csv_path, sizeof(csv_path), "%s/%s.csv", DEVD_REPORTS, report_id);
+    snprintf(json_tmp, sizeof(json_tmp), "%s.tmp", json_path);
+    snprintf(csv_tmp, sizeof(csv_tmp), "%s.tmp", csv_path);
+
+    FILE *csv = fopen(csv_tmp, "w");
+    if (!csv) {
+        send_error(c, id, "internal", "cannot open CSV report");
+        return;
+    }
+    fputs("t_ms,role,fps_avg,fps_1pct_low,frame_ms_p95,cpu_percent,gpu_busy,gpu_temp_c\n", csv);
+
+    cJSON *sensors_before = build_sensors_json();
+    cJSON *series = cJSON_CreateArray();
+
+    devd_metrics_t latest[3];
+    int have[3] = { 0, 0, 0 };
+    memset(latest, 0, sizeof(latest));
+    static const char *const roles[3] = { "shell", "game", "overlay" };
+
+    char running_gid[128] = "";
+    int have_running_game = find_running_game(running_gid, sizeof(running_gid));
+
+    pid_t sample_pids[4] = { 0, 0, 0, 0 };
+    const char *cpu_names[4] = { "shell", "compositor", "overlay", "game" };
+    sample_pids[0] = find_process("playos-shell");
+    sample_pids[1] = find_process("playos-compositor");
+    sample_pids[2] = find_process("playos-overlay");
+    sample_pids[3] = have_running_game ? find_game_pid(running_gid) : 0;
+    long cpu_prev[4] = { 0, 0, 0, 0 };
+    int cpu_have_prev[4] = { 0, 0, 0, 0 };
+    for (int i = 0; i < 4; i++) {
+        if (sample_pids[i] > 0 &&
+            proc_cpu_rss(sample_pids[i], &cpu_prev[i], NULL) == 0)
+            cpu_have_prev[i] = 1;
+    }
+    long hz = sysconf(_SC_CLK_TCK);
+    if (hz <= 0)
+        hz = 100;
+
+    double start_ms = now_monotonic_ms();
+    double prev_ms = start_ms;
+    double max_temp = -1.0;
+    double peak_cpu = -1.0;
+    int sample_count = 0;
+
+    for (;;) {
+        double now_ms = now_monotonic_ms();
+        long long t_ms = (long long)(now_ms - start_ms);
+        double dt_s = (now_ms - prev_ms) / 1000.0;
+
+        devd_metrics_t m;
+        if (want[0] && devd_metrics_latest("/data/log/shell-stderr.log",
+                                           "shell", "shell", 1, &m) == 0) {
+            latest[0] = m; have[0] = 1;
+        }
+        if (want[1] && have_running_game) {
+            char glog[512];
+            snprintf(glog, sizeof(glog), "/data/log/game-%s-stderr.log", running_gid);
+            int got = 0;
+            if (devd_metrics_latest(glog, "game", "game", 0, &m) == 0) {
+                latest[1] = m; have[1] = 1; got = 1;
+            }
+            if (!got && devd_metrics_latest("/data/log/compositor-stderr.log",
+                                            "compositor", "game", 1, &m) == 0) {
+                latest[1] = m; have[1] = 1;
+            }
+        }
+        if (want[2] && devd_metrics_latest("/data/log/compositor-stderr.log",
+                                           "compositor", "overlay", 0, &m) == 0) {
+            latest[2] = m; have[2] = 1;
+        }
+
+        cJSON *sample = cJSON_CreateObject();
+        cJSON_AddNumberToObject(sample, "t_ms", (double)t_ms);
+        cJSON *sroles = cJSON_CreateObject();
+        for (int i = 0; i < 3; i++) {
+            if (!have[i])
+                continue;
+            cJSON *sm = metrics_summary_json(&latest[i]);
+            if (sm)
+                cJSON_AddItemToObject(sroles, roles[i], sm);
+        }
+        cJSON_AddItemToObject(sample, "roles", sroles);
+
+        cJSON *cpu = cJSON_CreateObject();
+        for (int i = 0; i < 4; i++) {
+            int have_cpu = 0;
+            double pct = 0.0;
+            if (sample_pids[i] > 0 && cpu_have_prev[i]) {
+                long t1 = 0;
+                if (proc_cpu_rss(sample_pids[i], &t1, NULL) == 0) {
+                    if (dt_s > 0.0) {
+                        pct = (double)(t1 - cpu_prev[i]) / (double)hz / dt_s * 100.0;
+                        if (pct < 0.0) pct = 0.0;
+                        have_cpu = 1;
+                        if (pct > peak_cpu)
+                            peak_cpu = pct;
+                    }
+                    cpu_prev[i] = t1;
+                }
+            }
+            if (have_cpu) cJSON_AddNumberToObject(cpu, cpu_names[i], pct);
+            else cJSON_AddNullToObject(cpu, cpu_names[i]);
+        }
+        cJSON_AddItemToObject(sample, "cpu", cpu);
+
+        cJSON *gpu = build_gpu_json();
+        double temp = -1.0;
+        cJSON *temp_v = cJSON_GetObjectItemCaseSensitive(gpu, "temp_c");
+        if (cJSON_IsNumber(temp_v)) {
+            temp = temp_v->valuedouble;
+            if (temp > max_temp) max_temp = temp;
+        }
+        cJSON *sample_temp = NULL;
+        if (temp >= 0.0) sample_temp = cJSON_CreateNumber(temp);
+        else sample_temp = cJSON_CreateNull();
+        cJSON_AddItemToObject(sample, "temp_c", sample_temp);
+        cJSON_AddItemToObject(sample, "gpu", gpu);
+        cJSON_AddItemToArray(series, sample);
+
+        /* CSV rows for each role present in the sample. */
+        for (int i = 0; i < 3; i++) {
+            if (!have[i])
+                continue;
+            double fps = latest[i].have & DEVD_M_FPS_AVG ? latest[i].fps_avg : NAN;
+            double low = latest[i].have & DEVD_M_FPS_1PCT ? latest[i].fps_1pct_low : NAN;
+            double p95 = latest[i].have & DEVD_M_FRAME_P95 ? latest[i].frame_ms_p95 : NAN;
+            cJSON *cv = cJSON_GetObjectItemCaseSensitive(cpu, roles[i]);
+            double cpuv = cJSON_IsNumber(cv) ? cv->valuedouble : NAN;
+            cJSON *gb = cJSON_GetObjectItemCaseSensitive(gpu, "busy_percent");
+            double gbv = cJSON_IsNumber(gb) ? gb->valuedouble : NAN;
+            fprintf(csv, "%lld,%s,", t_ms, roles[i]);
+            if (fps == fps) fprintf(csv, "%.2f", fps);
+            fputc(',', csv);
+            if (low == low) fprintf(csv, "%.2f", low);
+            fputc(',', csv);
+            if (p95 == p95) fprintf(csv, "%.2f", p95);
+            fputc(',', csv);
+            if (cpuv == cpuv) fprintf(csv, "%.2f", cpuv);
+            fputc(',', csv);
+            if (gbv == gbv) fprintf(csv, "%.0f", gbv);
+            fputc(',', csv);
+            if (temp >= 0.0) fprintf(csv, "%.0f", temp);
+            fputc('\n', csv);
+        }
+        sample_count++;
+        prev_ms = now_ms;
+
+        double elapsed = now_ms - start_ms;
+        if (elapsed >= (double)duration)
+            break;
+        double remain = (double)duration - elapsed;
+        if (remain > 1000.0)
+            remain = 1000.0;
+        usleep((useconds_t)(remain * 1000.0));
+    }
+
+    fflush(csv);
+    fsync(fileno(csv));
+    if (fclose(csv) != 0 || rename(csv_tmp, csv_path) != 0) {
+        unlink(csv_tmp);
+        send_error(c, id, "internal", "cannot write CSV report");
+        cJSON_Delete(series);
+        cJSON_Delete(sensors_before);
+        return;
+    }
+
+    char profile_name[32];
+    (void)build_power_json(profile_name, sizeof(profile_name));
+    cJSON *sensors_after = build_sensors_json();
+    cJSON *summary = build_profile_summary(latest, have, max_temp, peak_cpu);
+
+    cJSON *report = cJSON_CreateObject();
+    cJSON_AddNumberToObject(report, "v", 1);
+    cJSON_AddStringToObject(report, "kind", "profile_report");
+    cJSON_AddStringToObject(report, "report_id", report_id);
+    {
+        time_t now = time(NULL);
+        struct tm tm;
+        char stamp[64] = "";
+        gmtime_r(&now, &tm);
+        strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &tm);
+        cJSON_AddStringToObject(report, "created_utc", stamp);
+    }
+    cJSON_AddItemToObject(report, "context", build_profile_context(profile_name));
+    cJSON_AddStringToObject(report, "label", label);
+    cJSON_AddNumberToObject(report, "duration_ms", duration);
+    cJSON_AddItemToObject(report, "summary", cJSON_Duplicate(summary, 1));
+    cJSON_AddItemToObject(report, "series", series);
+    cJSON_AddItemToObject(report, "sensors_before", sensors_before);
+    cJSON_AddItemToObject(report, "sensors_after", sensors_after);
+    cJSON *meth = cJSON_CreateObject();
+    cJSON_AddNumberToObject(meth, "window_ms", duration);
+    cJSON_AddNumberToObject(meth, "samples", sample_count);
+    cJSON_AddNumberToObject(meth, "warmup_ms", 0);
+    cJSON_AddNumberToObject(meth, "repeats", 1);
+    cJSON_AddItemToObject(report, "methodology", meth);
+
+    char *json_text = cJSON_PrintUnformatted(report);
+    cJSON_Delete(report);
+    if (!json_text) {
+        unlink(csv_path);
+        cJSON_Delete(summary);
+        send_error(c, id, "internal", "cannot serialize report");
+        return;
+    }
+    int wr = write_text_atomic(json_path, json_text);
+    cJSON_free(json_text);
+    if (wr != 0) {
+        unlink(csv_path);
+        cJSON_Delete(summary);
+        send_error(c, id, "internal", "cannot write report");
+        return;
+    }
+    profile_retention_prune();
+
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "report_id", report_id);
+    {
+        char rel[128];
+        snprintf(rel, sizeof(rel), "reports/%s.json", report_id);
+        cJSON_AddStringToObject(r, "path", rel);
+        snprintf(rel, sizeof(rel), "reports/%s.csv", report_id);
+        cJSON_AddStringToObject(r, "csv_path", rel);
+    }
+    cJSON_AddNumberToObject(r, "duration_ms", duration);
+    cJSON_AddItemToObject(r, "summary", summary);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+    log_line("profile report=%s duration=%d samples=%d", report_id, duration, sample_count);
 }
 
 /* ── Sprint 44: screen stream ─────────────────────────────────────── */
@@ -4280,6 +5334,9 @@ process_line(client_t *c, char *line)
         op_crashes(c, id, args);
     } else if (strcmp(op, "perf") == 0) {
         op_perf(c, id, args);
+    } else if (strcmp(op, "profile") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_profile(c, id, args);
     } else if (strcmp(op, "screen_stream") == 0) {
         if (!args) { send_error(c, id, "bad_request", "missing args"); }
         else op_screen_stream(c, id, args);

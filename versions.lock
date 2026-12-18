@@ -23,12 +23,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=ca1e990079e4c52451d1bdc12b698ca91a857f6a  # S57 close-out (renderer-agnostic SDK core)
+PLAYOS_SPEC_COMMIT=1e7d129b909c3ca303656c96f4ee46c3df7205a6  # S58 close-out (raylib GL43 variant)
 PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profile-aware storage paths + helpers
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=f7126c7a3caaa275e4fccc3e71b758e721ef2514  # S55 RO Vulkan ICD + GLVND vendor Landlock paths
 PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
-PLAYOS_SHELL_COMMIT=ca3a8fb6bb003ffcef5ce3f71bd2ff50add8af8a  # S54 GLSL 330 shader translation (ES3)
+PLAYOS_SHELL_COMMIT=23cbe82c3d34e2a78dbff2aa6e86ceb6b0857f9f  # S58 raylib desktop GL43 backend variant
 PLAYOS_SAMPLES_COMMIT=68c4998a744196cac2c57958383452b88ef42d4e  # S56 raw GL/Vulkan WSI reference samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

@@ -8,7 +8,7 @@ to operate/rollback them.
 | Layer | Path | Key | Notes |
 |---|---|---|---|
 | Buildroot downloads | `buildroot/dl` | `buildroot` pin | Unchanged; shared by all targets |
-| Host toolchain + stamps | `output/<target>/host` + `cache/host-stamps.tar` | `host-stamps-v1-<os>-<label>-<toolchain>-<defconfig-hash>` | The tar holds `output/<target>/build/host-*/.stamp_*`; restore extracts stamps into `build/` so Buildroot skips host packages |
+| Host toolchain + stamps | `output/<target>/host` + `cache/host-stamps.tar` | `host-stamps-v1-<os>-<label>-<toolchain>-<defconfig-hash>` | The tar holds `output/<target>/build/host-*/.stamp_*` (excluding `host-efivar-*`); restore extracts stamps into `build/` so Buildroot skips host packages. `host-efivar` is deliberately rebuilt every run because its `makeguids` helper compiles with `-march=native` and cannot be shared across runner CPUs |
 | ccache | `~/.buildroot-ccache` (and `~/.config/ccache`) | `ccache-v1-<os>-<label>-<toolchain>-<defconfig-hash>-<run_id>` with prefix restore | Rolling key; saves a fresh cache each run. `BR2_CCACHE=y` in all defconfigs with basedir + `CCACHE_MAXSIZE=1G` |
 | Target/staging pilot | `output/ally/target` + `cache/target-stamps.tar` | `target-v1-<os>-ally-dev-<toolchain>-<defconfig-hash>` | Only when repository variable `PLAYOS_CACHE_TARGET=1`; target package stamps exclude `host-*` |
 

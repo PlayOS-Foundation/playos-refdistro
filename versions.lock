@@ -23,12 +23,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=f2b480690cefd7b239f68094e1bc91566e447705  # S59 close-out (graphics SDK tooling/templates)
+PLAYOS_SPEC_COMMIT=782aeb078367fbd800e2c988636eea4554933fd7  # S59 close-out (QEMU E2E + Ally follow-up)
 PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profile-aware storage paths + helpers
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=f7126c7a3caaa275e4fccc3e71b758e721ef2514  # S55 RO Vulkan ICD + GLVND vendor Landlock paths
 PLAYOS_COMPOSITOR_COMMIT=c4358687140b0f758dcd833cb2b02d409a518d86  # S40: per-output lifecycle + HDMI mirror/external policy
-PLAYOS_SHELL_COMMIT=23cbe82c3d34e2a78dbff2aa6e86ceb6b0857f9f  # S58 raylib desktop GL43 backend variant
+PLAYOS_SHELL_COMMIT=ad8b3b0efe09e7550651064b0be574631f3724e8  # S59 follow-up: debug-screen system/network override
 PLAYOS_SAMPLES_COMMIT=68c4998a744196cac2c57958383452b88ef42d4e  # S56 raw GL/Vulkan WSI reference samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

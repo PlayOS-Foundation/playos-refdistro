@@ -605,11 +605,16 @@ if [[ "$SHELL_MODE" == "1" ]]; then
         && ok "bundle staged under /data/updates" || bad "staged bundle missing"
 
     step "screenshot the staged modal"
-    BEFORE_SHOT=$(guest 'ls -t /data/screenshots/*.png 2>/dev/null | head -1' || true)
+    # S21: screenshots live under /data/profiles/<id>/screenshots/; keep the
+    # legacy /data/screenshots path for older images.
+    latest_shot() {
+        guest 'ls -t /data/profiles/*/screenshots/*.png /data/screenshots/*.png 2>/dev/null | head -1' || true
+    }
+    BEFORE_SHOT=$(latest_shot)
     guest 'kill -USR1 $(pidof playos-shell)' >/dev/null 2>&1 || true
     SHOT=""
     for _ in $(seq 1 120); do
-        SHOT=$(guest 'ls -t /data/screenshots/*.png 2>/dev/null | head -1' || true)
+        SHOT=$(latest_shot)
         if [[ -n "$SHOT" && "$SHOT" != "$BEFORE_SHOT" ]]; then
             break
         fi

@@ -4163,6 +4163,7 @@ op_time(client_t *c, int id, const char *action, cJSON *args)
     o = response(id);
     r = cJSON_CreateObject();
     cJSON_AddBoolToObject(r, "synced", jbool(root, "synced", 0));
+    cJSON_AddBoolToObject(r, "pending", jbool(root, "pending", 0));
     {
         const char *src = jstr(root, "source");
         cJSON_AddStringToObject(r, "source", src ? src : "none");

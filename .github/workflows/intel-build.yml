@@ -88,7 +88,7 @@ jobs:
         if: success()
         run: |
           mkdir -p cache
-          (cd output/intel/build && find . -mindepth 2 -maxdepth 2 -name '.stamp_*' -path './host-*' -print0 | tar --null -T - -cf ../../cache/host-stamps.tar)
+          (cd output/intel/build && find . -mindepth 2 -maxdepth 2 -name '.stamp_*' -path './host-*' -print0 | tar --null -T - -cf "$GITHUB_WORKSPACE/cache/host-stamps.tar")
       - name: Save host toolchain cache
         if: success() && steps.host.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4

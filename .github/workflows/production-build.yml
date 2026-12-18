@@ -74,6 +74,7 @@ jobs:
         run: |
           mkdir -p output/ally-production/build
           if [ -f cache/host-stamps.tar ]; then tar -xf cache/host-stamps.tar -C output/ally-production/build; fi
+          rm -f output/ally-production/build/host-efivar-*/.stamp_*
       - name: Build production image
         run: |
           make ally-production-build

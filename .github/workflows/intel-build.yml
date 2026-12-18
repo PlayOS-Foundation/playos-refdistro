@@ -74,6 +74,7 @@ jobs:
         run: |
           mkdir -p output/intel/build
           if [ -f cache/host-stamps.tar ]; then tar -xf cache/host-stamps.tar -C output/intel/build; fi
+          rm -f output/intel/build/host-efivar-*/.stamp_*
       - name: Build Intel PC image
         run: |
           make intel-build

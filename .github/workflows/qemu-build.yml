@@ -74,6 +74,7 @@ jobs:
         run: |
           mkdir -p output/qemu/build
           if [ -f cache/host-stamps.tar ]; then tar -xf cache/host-stamps.tar -C output/qemu/build; fi
+          rm -f output/qemu/build/host-efivar-*/.stamp_*
       - name: Build QEMU image
         run: |
           make qemu-build

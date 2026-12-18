@@ -84,6 +84,7 @@ jobs:
         run: |
           mkdir -p output/ally/build
           if [ -f cache/host-stamps.tar ]; then tar -xf cache/host-stamps.tar -C output/ally/build; fi
+          rm -f output/ally/build/host-efivar-*/.stamp_*
       - name: Restore target cache (pilot)
         if: vars.PLAYOS_CACHE_TARGET == '1'
         id: targetcache

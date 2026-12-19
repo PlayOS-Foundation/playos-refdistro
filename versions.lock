@@ -23,12 +23,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=46d8a7e086cf890a34c85341e887f79545bf98c2  # S73 scene perf close-out + S74 spec
+PLAYOS_SPEC_COMMIT=f8db3189391e7134510ddce79e311dcb705a7471  # S74 shell polish close-out
 PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 display info from EDID preferred timing
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=66e15522d4fd8e684fd6f105fa7e54b572d92448  # S62 metrics env + profile last_active_at
 PLAYOS_COMPOSITOR_COMMIT=c1c6430b0ab3aebe95c0cf40030a01fc75460a67  # S62 per-role PERF metrics
-PLAYOS_SHELL_COMMIT=e5e8876e995d35055eaf3f840060987cc21ec878  # S68-S73 OpenXMB screens, token convergence, scene PERF
+PLAYOS_SHELL_COMMIT=ba2e0614da33436707bb050413a352c4bd47a37a  # S68-S74 OpenXMB/shell polish
 PLAYOS_SAMPLES_COMMIT=a0956d2825a22efd7b9d2fc7f2bd05543687ceb0  # S62 optional PERF helper in sdk-reference
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

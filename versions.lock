@@ -23,12 +23,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
 LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=24a25324558fa8951c4fab22650aba3f3ec01f9e  # S62/S63 metrics + profiling close-out
-PLAYOS_PLATFORM_API_COMMIT=e9acf0b1440997e1c98553b6904e668f148375aa  # S21 profile-aware storage paths + helpers
+PLAYOS_SPEC_COMMIT=8d9266982c720b501462e4ee0406cfdb1c1648c5  # S63 profiling + S67 build-cache close-out
+PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 display info from EDID preferred timing
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
-PLAYOS_INIT_COMMIT=f9c8f8547ee412afc08001c42820deaa6612ad60  # S62 dev-gated PLAYOS_METRICS env
+PLAYOS_INIT_COMMIT=66e15522d4fd8e684fd6f105fa7e54b572d92448  # S62 metrics env + profile last_active_at
 PLAYOS_COMPOSITOR_COMMIT=c1c6430b0ab3aebe95c0cf40030a01fc75460a67  # S62 per-role PERF metrics
-PLAYOS_SHELL_COMMIT=acb1a190892e6515a14f1c1a59f48a5a84ee7864  # S62 rendered-frame PERF metrics
+PLAYOS_SHELL_COMMIT=8c0b4fa75f56523f4f71206dea3b55b67e35915e  # S62 PERF metrics + OpenXMB PS5 login/home screens
 PLAYOS_SAMPLES_COMMIT=a0956d2825a22efd7b9d2fc7f2bd05543687ceb0  # S62 optional PERF helper in sdk-reference
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

@@ -10,7 +10,7 @@ to operate/rollback them.
 | Buildroot downloads | `buildroot/dl` | `buildroot` pin | Unchanged; shared by all targets |
 | Host toolchain + stamps | `output/<target>/host` + `cache/host-stamps.tar` | `host-stamps-v1-<os>-<label>-<toolchain>-<defconfig-hash>` | The tar holds `output/<target>/build/host-*/.stamp_*` (excluding `host-efivar-*`); restore extracts stamps into `build/` so Buildroot skips host packages. `host-efivar` is deliberately rebuilt every run and its `makeguids` helper is patched (`br2-external/board/patches/efivar/0002-use-portable-host-march-for-makeguids.patch`) to avoid `-march=native`, so neither cached host binaries nor ccache objects carry runner-specific instructions |
 | ccache | `~/.buildroot-ccache` (and `~/.config/ccache`) | `ccache-v1-<os>-<label>-<toolchain>-<defconfig-hash>-<run_id>` with prefix restore | Rolling key; saves a fresh cache each run. `BR2_CCACHE=y` in all defconfigs with basedir + `CCACHE_MAXSIZE=1G` |
-| Target/staging pilot | `output/ally/target` + `cache/target-stamps.tar` | `target-v1-<os>-ally-dev-<toolchain>-<defconfig-hash>` | Only when repository variable `PLAYOS_CACHE_TARGET=1`; target package stamps exclude `host-*` |
+| Target/staging pilot (rejected) | `output/ally/target` + `cache/target-stamps.tar` | `target-v1-...` | Gated by `PLAYOS_CACHE_TARGET=1`; **validation failed** (restoring target dir + stamps without package build dirs makes Buildroot fail in `busybox`). Keep disabled; do not enable without caching build dirs/configs |
 
 Notes:
 - Cache keys include the Buildroot/kernel `toolchain` hash and the target defconfig hash.
@@ -19,10 +19,11 @@ Notes:
   Verify hits with `ccache -s` in the **Report ccache stats** step and `du -sh
   ~/.buildroot-ccache`. `CCACHE_MAXSIZE=1G` is set at workflow level to keep the 10 GB repo
   cache budget bounded (three host caches + `dl` are already several GB).
-- `PLAYOS_CACHE_TARGET=1` is a pilot for ally-dev only. Validate a cached build by
-  comparing `unsquashfs -ll`/sha256 of `rootfs.squashfs` against an uncached build and
-  running `scripts/qemu-boot-check.sh` (or an Ally deploy smoke) before relying on it.
-  Clear the repository variable to disable.
+- `PLAYOS_CACHE_TARGET=1` was a pilot for ally-dev only. **Validation (2026-12-19) failed**:
+  a restore run failed at BusyBox (`No rule to make target 'oldconfig'`) because cached
+  target stamps/target dir do not include the package build directories/configs Buildroot
+  expects. The pilot is disabled (`PLAYOS_CACHE_TARGET` unset, `target-v1-*` cache deleted);
+  do not re-enable without a different design that preserves build dirs.
 - To force a clean ccache, bump the `ccache-v1` schema prefix in all workflows. To force a
   clean host/target cache, delete the matching cache entries with `gh cache delete <key>`
   or bump the `host-stamps-v1` / `target-v1` prefixes.

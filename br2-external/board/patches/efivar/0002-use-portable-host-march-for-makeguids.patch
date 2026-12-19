@@ -1,0 +1,11 @@
+--- a/src/include/defaults.mk	2026-12-19 11:23:40.861409456 +0000
++++ b/src/include/defaults.mk	2026-12-19 11:23:40.863409581 +0000
+@@ -74,7 +74,7 @@
+ HOST_ARCH=$(shell uname -m)
+ ifneq ($(HOST_ARCH),ia64)
+ ifneq ($(HOST_ARCH),riscv64)
+-	HOST_MARCH=-march=native
++	HOST_MARCH=
+ else
+ 	HOST_MARCH=
+ endif

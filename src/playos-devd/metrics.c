@@ -31,6 +31,25 @@ metrics_init(devd_metrics_t *m)
 }
 
 int
+devd_scene_valid(const char *scene)
+{
+    if (!scene || !scene[0])
+        return 0;
+    for (size_t i = 0; scene[i]; i++) {
+        char c = scene[i];
+        int ok;
+
+        if (i >= 32)
+            return 0;
+        ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+             (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+        if (!ok)
+            return 0;
+    }
+    return 1;
+}
+
+int
 devd_parse_perf_line(const char *line, devd_metrics_t *out)
 {
     if (!line || !out)
@@ -60,6 +79,9 @@ devd_parse_perf_line(const char *line, devd_metrics_t *out)
     cJSON *app_v = cJSON_GetObjectItemCaseSensitive(root, "app");
     const char *app = (cJSON_IsString(app_v) && app_v->valuestring)
                           ? app_v->valuestring : "";
+    cJSON *scene_v = cJSON_GetObjectItemCaseSensitive(root, "scene");
+    const char *scene = (cJSON_IsString(scene_v) && scene_v->valuestring)
+                            ? scene_v->valuestring : "";
 
     if (num_field(root, "v", &v) != 0 || v != 1.0 || !kind ||
         strcmp(kind, "perf") != 0 || !origin || !*origin || !role || !*role) {
@@ -97,6 +119,8 @@ devd_parse_perf_line(const char *line, devd_metrics_t *out)
     snprintf(out->origin, sizeof(out->origin), "%.15s", origin);
     snprintf(out->role, sizeof(out->role), "%.15s", role);
     snprintf(out->app, sizeof(out->app), "%.127s", app);
+    if (devd_scene_valid(scene))
+        snprintf(out->scene, sizeof(out->scene), "%s", scene);
     out->ts_ms = (long long)ts;
     out->window_ms = (long long)wms;
     out->frames = (int)frames;

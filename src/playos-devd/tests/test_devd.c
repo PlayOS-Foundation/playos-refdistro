@@ -268,6 +268,7 @@ test_metrics_parse(void)
     CHECK(m.valid && m.source_metrics);
     CHECK(strcmp(m.origin, "shell") == 0);
     CHECK(strcmp(m.role, "shell") == 0);
+    CHECK(m.scene[0] == '\0');
     CHECK(m.ts_ms == 123456 && m.window_ms == 5002 && m.frames == 5);
     CHECK(m.have == (DEVD_M_FPS_AVG | DEVD_M_FPS_1PCT | DEVD_M_FPS_0_1PCT |
                      DEVD_M_FRAME_AVG | DEVD_M_FRAME_P50 | DEVD_M_FRAME_P95 |
@@ -275,6 +276,32 @@ test_metrics_parse(void)
                      DEVD_M_WINDOW_MS));
     CHECK(m.frame_ms_p50 > 16.99 && m.frame_ms_p50 < 17.01);
     CHECK(m.fps_0_1pct_low > 9.99 && m.fps_0_1pct_low < 10.01);
+
+    const char *perf_scene =
+        "PERF {\"v\":1,\"kind\":\"perf\",\"ts_ms\":123456,\"origin\":\"shell\","
+        "\"role\":\"shell\",\"scene\":\"home\",\"window_ms\":5002,\"frames\":5,"
+        "\"fps_avg\":29.59,\"frame_ms\":{\"avg\":33.80,\"p50\":17.00,"
+        "\"p95\":100.00,\"p99\":100.00,\"max\":100.00},"
+        "\"lows\":{\"fps_1pct\":10.00,\"fps_0_1pct\":10.00}}";
+    CHECK(devd_parse_perf_line(perf_scene, &m) == 0);
+    CHECK(strcmp(m.scene, "home") == 0);
+    CHECK(devd_scene_valid("home"));
+    CHECK(devd_scene_valid("game_detail.v2-x"));
+    CHECK(!devd_scene_valid(""));
+    CHECK(!devd_scene_valid(NULL));
+    CHECK(!devd_scene_valid("bad scene"));
+    CHECK(!devd_scene_valid("bad\"quote"));
+    CHECK(!devd_scene_valid("123456789012345678901234567890123"));
+    CHECK(devd_scene_valid("12345678901234567890123456789012"));
+
+    const char *perf_bad_scene =
+        "PERF {\"v\":1,\"kind\":\"perf\",\"ts_ms\":1,\"origin\":\"shell\","
+        "\"role\":\"shell\",\"scene\":\"bad scene\",\"window_ms\":5000,"
+        "\"frames\":1,\"fps_avg\":60.0,\"frame_ms\":{\"avg\":16.0,\"p50\":16.0,"
+        "\"p95\":16.0,\"p99\":16.0,\"max\":16.0},"
+        "\"lows\":{\"fps_1pct\":60.0,\"fps_0_1pct\":60.0}}";
+    CHECK(devd_parse_perf_line(perf_bad_scene, &m) == 0);
+    CHECK(m.scene[0] == '\0');
 
     CHECK(devd_parse_perf_line("not json", &m) != 0);
     CHECK(devd_parse_perf_line("PERF {\"v\":1}", &m) != 0);
@@ -329,7 +356,24 @@ test_metrics_latest(void)
     }
     CHECK(devd_metrics_latest(path, "shell", "shell", 1, &m) == 0);
     CHECK(m.source_metrics == 1);
+    CHECK(m.scene[0] == '\0');
     CHECK(m.fps_avg > 59.9 && m.fps_avg < 60.1);
+
+    f = fopen(path, "a");
+    CHECK(f != NULL);
+    if (f) {
+        fputs("PERF {\"v\":1,\"kind\":\"perf\",\"ts_ms\":20,\"origin\":\"shell\","
+              "\"role\":\"shell\",\"scene\":\"library\",\"window_ms\":5000,"
+              "\"frames\":2,\"fps_avg\":30.00,"
+              "\"frame_ms\":{\"avg\":33.33,\"p50\":16.00,\"p95\":50.00,"
+              "\"p99\":50.00,\"max\":50.00},"
+              "\"lows\":{\"fps_1pct\":20.00,\"fps_0_1pct\":20.00}}\n", f);
+        fclose(f);
+    }
+    CHECK(devd_metrics_latest(path, "shell", "shell", 1, &m) == 0);
+    CHECK(m.source_metrics == 1);
+    CHECK(strcmp(m.scene, "library") == 0);
+    CHECK(m.fps_avg > 29.9 && m.fps_avg < 30.1);
     CHECK(devd_metrics_latest(path, "game", "game", 0, &m) != 0);
     CHECK(devd_metrics_latest(path, "compositor", "shell", 1, &m) != 0);
 
@@ -343,6 +387,7 @@ test_metrics_latest(void)
     }
     CHECK(devd_metrics_latest(path, "shell", "shell", 1, &m) == 0);
     CHECK(m.source_metrics == 0);
+    CHECK(m.scene[0] == '\0');
     CHECK(m.fps_avg > 7.9 && m.fps_avg < 8.1);
     CHECK(devd_metrics_latest(path, "shell", "shell", 0, &m) != 0);
 

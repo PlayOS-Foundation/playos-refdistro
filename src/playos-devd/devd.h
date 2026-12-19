@@ -76,6 +76,7 @@ typedef struct {
     char   origin[16];
     char   role[16];
     char   app[128];
+    char   scene[33];           /* shell scene identifier (Sprint 73) */
     long long ts_ms;
     long long window_ms;
     int    frames;
@@ -90,6 +91,7 @@ typedef struct {
     double frame_ms_max;
 } devd_metrics_t;
 
+int devd_scene_valid(const char *scene);
 int devd_parse_perf_line(const char *line, devd_metrics_t *out);
 int devd_parse_legacy_shell_line(const char *line, devd_metrics_t *out);
 int devd_parse_legacy_compositor_line(const char *line, const char *role,

@@ -2728,6 +2728,8 @@ op_bench(client_t *c, int id, cJSON *args)
     cJSON_AddNumberToObject(r, "duration_ms", duration);
     cJSON_AddStringToObject(r, "target", target);
     cJSON_AddStringToObject(r, "source", res.source_metrics ? "metrics" : "legacy");
+    if (res.scene[0])
+        cJSON_AddStringToObject(r, "scene", res.scene);
     add_metric_value(r, "fps_avg", &res, DEVD_M_FPS_AVG, 1.0);
     if ((res.have & DEVD_M_FRAME_MAX) && res.frame_ms_max > 0.0)
         cJSON_AddNumberToObject(r, "fps_min", 1000.0 / res.frame_ms_max);
@@ -3990,6 +3992,8 @@ metrics_summary_json(const devd_metrics_t *m)
         return NULL;
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "source", m->source_metrics ? "metrics" : "legacy");
+    if (m->scene[0])
+        cJSON_AddStringToObject(o, "scene", m->scene);
     if (m->app[0])
         cJSON_AddStringToObject(o, "app", m->app);
     add_metric_value(o, "fps_avg", m, DEVD_M_FPS_AVG, 1.0);
@@ -4408,6 +4412,8 @@ op_perf(client_t *c, int id, cJSON *args)
         add_metric_value(r, "frame_ms_max", &shell_m, DEVD_M_FRAME_MAX, 1.0);
         cJSON_AddStringToObject(r, "source",
                                 shell_m.source_metrics ? "metrics" : "legacy");
+        if (shell_m.scene[0])
+            cJSON_AddStringToObject(r, "scene", shell_m.scene);
     } else {
         const char *keys[] = { "fps_avg", "fps_min", "fps_1pct_low",
                                "fps_0_1pct_low", "frame_ms_avg", "frame_ms_p50",
@@ -4562,9 +4568,18 @@ build_profile_context(const char *perf_profile)
     return ctx;
 }
 
+#define PROFILE_MAX_SCENES 16
+
+struct profile_scene_obs {
+    char scene[33];
+    devd_metrics_t metrics;
+};
+
 static cJSON *
 build_profile_summary(devd_metrics_t latest[3], int have[3],
-                      double max_temp, double peak_cpu)
+                      double max_temp, double peak_cpu,
+                      const struct profile_scene_obs *scene_obs,
+                      int scene_count)
 {
     cJSON *sum = cJSON_CreateObject();
     static const char *const roles[3] = { "shell", "game", "overlay" };
@@ -4574,6 +4589,33 @@ build_profile_summary(devd_metrics_t latest[3], int have[3],
         cJSON *m = metrics_summary_json(&latest[i]);
         if (m)
             cJSON_AddItemToObject(sum, roles[i], m);
+    }
+    if (scene_obs && scene_count > 0) {
+        const struct profile_scene_obs *order[PROFILE_MAX_SCENES];
+        cJSON *scenes_obj = cJSON_CreateObject();
+
+        if (scene_count > PROFILE_MAX_SCENES)
+            scene_count = PROFILE_MAX_SCENES;
+        for (int i = 0; i < scene_count; i++)
+            order[i] = &scene_obs[i];
+        for (int i = 0; i < scene_count; i++) {
+            for (int j = i + 1; j < scene_count; j++) {
+                if (strcmp(order[j]->scene, order[i]->scene) < 0) {
+                    const struct profile_scene_obs *tmp = order[i];
+                    order[i] = order[j];
+                    order[j] = tmp;
+                }
+            }
+        }
+        for (int i = 0; i < scene_count; i++) {
+            cJSON *sm = metrics_summary_json(&order[i]->metrics);
+            if (sm)
+                cJSON_AddItemToObject(scenes_obj, order[i]->scene, sm);
+        }
+        if (cJSON_GetArraySize(scenes_obj) > 0)
+            cJSON_AddItemToObject(sum, "scenes", scenes_obj);
+        else
+            cJSON_Delete(scenes_obj);
     }
     if (max_temp >= 0.0)
         cJSON_AddNumberToObject(sum, "max_gpu_temp_c", max_temp);
@@ -4722,6 +4764,10 @@ op_profile(client_t *c, int id, cJSON *args)
     double max_temp = -1.0;
     double peak_cpu = -1.0;
     int sample_count = 0;
+    struct profile_scene_obs scene_obs[PROFILE_MAX_SCENES];
+    int scene_count = 0;
+
+    memset(scene_obs, 0, sizeof(scene_obs));
 
     for (;;) {
         double now_ms = now_monotonic_ms();
@@ -4748,6 +4794,22 @@ op_profile(client_t *c, int id, cJSON *args)
         if (want[2] && devd_metrics_latest("/data/log/compositor-stderr.log",
                                            "compositor", "overlay", 0, &m) == 0) {
             latest[2] = m; have[2] = 1;
+        }
+        if (want[0] && have[0] && latest[0].scene[0]) {
+            int si = -1;
+            for (int i = 0; i < scene_count; i++) {
+                if (strcmp(scene_obs[i].scene, latest[0].scene) == 0) {
+                    si = i;
+                    break;
+                }
+            }
+            if (si < 0 && scene_count < PROFILE_MAX_SCENES) {
+                si = scene_count++;
+                snprintf(scene_obs[si].scene, sizeof(scene_obs[si].scene),
+                         "%s", latest[0].scene);
+            }
+            if (si >= 0)
+                scene_obs[si].metrics = latest[0];
         }
 
         cJSON *sample = cJSON_CreateObject();
@@ -4848,7 +4910,8 @@ op_profile(client_t *c, int id, cJSON *args)
     char profile_name[32];
     (void)build_power_json(profile_name, sizeof(profile_name));
     cJSON *sensors_after = build_sensors_json();
-    cJSON *summary = build_profile_summary(latest, have, max_temp, peak_cpu);
+    cJSON *summary = build_profile_summary(latest, have, max_temp, peak_cpu,
+                                            scene_obs, scene_count);
 
     cJSON *report = cJSON_CreateObject();
     cJSON_AddNumberToObject(report, "v", 1);

@@ -115,11 +115,15 @@ const char *wpa_poll_event(playos_wpa *w)
         (void)cmd(w->ctrl, "REMOVE_NETWORK all", rbuf, sizeof(rbuf));
         return "failed";
     }
-    if (strstr(buf, "CTRL-EVENT-CONNECTING") ||
-        strstr(buf, "CTRL-EVENT-ASSOC-REJECT") ||
+    if (strstr(buf, "CTRL-EVENT-CONNECTING"))
+        return "connecting";
+    /* Rejected associations and a scan that found nothing are not progress;
+     * report them as disconnected so the caller retreats and retries instead
+     * of waiting out the auto-connect stall timer. */
+    if (strstr(buf, "CTRL-EVENT-ASSOC-REJECT") ||
         strstr(buf, "CTRL-EVENT-AUTH-REJECT") ||
         strstr(buf, "CTRL-EVENT-NETWORK-NOT-FOUND"))
-        return "connecting";
+        return "disconnected";
 
     return NULL;    /* SCAN-RESULTS and friends are not state changes */
 }

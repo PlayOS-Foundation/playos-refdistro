@@ -161,6 +161,7 @@ typedef struct {
     int         auto_attempts;
     long long   auto_next_ms;
     long long   auto_deadline_ms;
+    long long   auto_attempt_ms;      /* when the current attempt was issued */
 
     /* Credential waiting for a successful association before it is persisted.
      * Saving on ConnectNetwork stored wrong passphrases, so every boot retried
@@ -173,6 +174,10 @@ typedef struct {
 
 #define AUTO_RETRY_MS      5000
 #define AUTO_DEADLINE_MS   90000
+/* A wpa_supplicant scan can wedge in SCANNING/ASSOCIATING (observed after
+ * competing scan requests); re-issue the association after this long so
+ * auto-connect recovers instead of waiting for the 90 s deadline. */
+#define AUTO_STALL_MS      10000
 
 static long long
 now_ms(void)
@@ -206,22 +211,43 @@ auto_connect_step(net_state *st)
         return;
     }
 
-    /* Never stack attempts. wpa_status() reports exactly connected /
-     * connecting / disconnected, so anything but idle means "wait".
+    /* Never stack attempts while an association is making progress.
+     * wpa_status() reports connected / connecting / disconnected; only
+     * "disconnected" is idle. A driver/scan stall can leave wpa_supplicant in
+     * "connecting" indefinitely, so after AUTO_STALL_MS re-issue the network
+     * (the same thing a manual reconnect does) instead of waiting for the
+     * 90 s deadline.
      *
      * Log the decision, throttled: a silent skip here is indistinguishable
      * from "the daemon never tried", which is what made the first diagnosis
      * take a whole session (S48). */
     if (wpa_status(st->wpa, state, sizeof(state), cur_ssid, sizeof(cur_ssid),
-                   ip, sizeof(ip), NULL) == 0 &&
-        strcmp(state, "disconnected") != 0) {
-        static long long last_note;
-        if (now - last_note > 15000) {
-            last_note = now;
-            net_log("INFO", "auto-connect waiting (radio is '%s')", state);
+                   ip, sizeof(ip), NULL) == 0) {
+        if (strcmp(state, "connected") == 0) {
+            st->auto_pending = 0;
+            st->auto_attempts = 0;
+            st->auto_attempt_ms = 0;
+            return;
         }
-        st->auto_next_ms = now + AUTO_RETRY_MS;
-        return;
+        if (strcmp(state, "disconnected") != 0) {
+            long long stalled = st->auto_attempt_ms
+                              ? now - st->auto_attempt_ms : 0;
+            if (strcmp(state, "connecting") == 0 && st->auto_attempt_ms &&
+                stalled >= AUTO_STALL_MS) {
+                net_log("WARN",
+                        "auto-connect stalled in '%s' for %lld ms — restarting "
+                        "association", state, stalled);
+            } else {
+                static long long last_note;
+                if (now - last_note > 15000) {
+                    last_note = now;
+                    net_log("INFO", "auto-connect waiting (radio is '%s')",
+                            state);
+                }
+                st->auto_next_ms = now + AUTO_RETRY_MS;
+                return;
+            }
+        }
     }
 
     if (profiles_load_last(st->profiles_dir, ssid, sizeof(ssid), sec,
@@ -232,11 +258,14 @@ auto_connect_step(net_state *st)
     }
 
     st->auto_attempts++;
-    if (wpa_connect(st->wpa, ssid, psk, sec, reason, sizeof(reason)) == 0)
+    if (wpa_connect(st->wpa, ssid, psk, sec, reason, sizeof(reason)) == 0) {
+        st->auto_attempt_ms = now;
         net_log("INFO", "auto-connecting to saved network '%s' (attempt %d)",
                 ssid, st->auto_attempts);
-    else
+    } else {
+        st->auto_attempt_ms = 0;
         net_log("WARN", "auto-connect to '%s' failed (%s)", ssid, reason);
+    }
 
     st->auto_next_ms = now + AUTO_RETRY_MS;
 }
@@ -260,6 +289,7 @@ auto_connect_rearm(net_state *st)
     st->auto_pending = 1;
     st->auto_attempts = 0;
     st->auto_next_ms = 0;
+    st->auto_attempt_ms = 0;
     st->auto_deadline_ms = now_ms() + AUTO_DEADLINE_MS;
 }
 
@@ -281,6 +311,7 @@ static int ensure_wpa(net_state *st)
      * retrying until the radio is actually ready (see auto_connect_step). */
     if (!st->auto_pending && st->auto_attempts == 0) {
         st->auto_pending = 1;
+        st->auto_attempt_ms = 0;
         st->auto_deadline_ms = now_ms() + AUTO_DEADLINE_MS;
         auto_connect_step(st);
     }
@@ -370,7 +401,12 @@ static void handle_request(net_state *st, int fd, const char *type,
         }
 
         st->user_disconnected = 0;
+        /* The user is driving this attempt; stop the boot auto-connect from
+         * re-issuing its own select and racing the manual one. A link loss
+         * later re-arms it. */
+        st->auto_pending = 0;
         st->auto_attempts = 0;
+        st->auto_attempt_ms = 0;
 
         /* S48: an empty psk means "use what you already have for this SSID".
          * Open networks legitimately send an empty key, so the lookup only
@@ -590,10 +626,18 @@ int main(int argc, char **argv)
                 if (strcmp(state, "connected") == 0) {
                     st.auto_pending = 0;
                     st.auto_attempts = 0;
+                    st.auto_attempt_ms = 0;
                 } else if (strcmp(state, "failed") == 0) {
                     st.auto_pending = 0;   /* wrong key: do not hammer */
+                    st.auto_attempt_ms = 0;
                 } else if (strcmp(state, "disconnected") == 0) {
-                    auto_connect_rearm(&st);
+                    /* wpa_connect() removes the old network before selecting
+                     * the new one, which emits DISCONNECTED during our own
+                     * attempt. Re-arming only on a link loss (auto_pending==0)
+                     * preserves the in-flight attempt's budget and stall
+                     * timer; auto_connect_step still retries once it expires. */
+                    if (!st.auto_pending)
+                        auto_connect_rearm(&st);
                 }
 
                 if (strcmp(state, "connected") == 0 && st.pending_save) {

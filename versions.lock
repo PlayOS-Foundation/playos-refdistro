@@ -28,7 +28,7 @@ PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 displ
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=b31d88c0877e3a29f43baca48e887ddaa517e939  # S23.4 target slot relative to running root
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
-PLAYOS_SHELL_COMMIT=8003ba985e1e460a27064f0bc26634529fc2bd12  # S68-S80 OpenXMB + Stitch consistency; 10 recent games
+PLAYOS_SHELL_COMMIT=19aca2286e649227142c105591fc90eb55f4c045  # S68-S80 OpenXMB + Stitch consistency; 10 recent games
 PLAYOS_SAMPLES_COMMIT=a0956d2825a22efd7b9d2fc7f2bd05543687ceb0  # S62 optional PERF helper in sdk-reference
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

@@ -54,7 +54,10 @@ fi
 LINUX_VERSION="$(get_pin LINUX_VERSION)"
 for defconfig in \
     "$REPO_ROOT/br2-external/configs/playos_ally_defconfig" \
-    "$REPO_ROOT/br2-external/configs/playos_qemu_x86_64_defconfig"; do
+    "$REPO_ROOT/br2-external/configs/playos_ally_production_defconfig" \
+    "$REPO_ROOT/br2-external/configs/playos_qemu_x86_64_defconfig" \
+    "$REPO_ROOT/br2-external/configs/playos_intel_pc_defconfig" \
+    "$REPO_ROOT/br2-external/configs/playos_emulator_defconfig"; do
     if [[ ! -f "$defconfig" ]]; then
         continue
     fi

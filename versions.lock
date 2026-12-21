@@ -16,11 +16,11 @@ BUILDROOT_COMMIT=d38b4915e9437c5492836914c0a0fff12b4f1031
 BUILDROOT_SOURCE=https://github.com/buildroot/buildroot
 
 # ── Linux kernel ──────────────────────────────────────────────────────────
-# Pinned kernel version for reproducibility. Must match BR2_KERNEL_HEADERS_*
-# in the defconfigs (6.12.103). SHA256 is the kernel.org tarball digest.
-LINUX_VERSION=6.12.103
-LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v6.x/
-LINUX_SHA256=f143aaade8877ba5616e788b4482576db28481bcf557ef537f4fcc3938fc3176
+# Pinned kernel version for reproducibility. Must match the defconfigs (7.4).
+# SHA256 is the kernel.org tarball digest.
+LINUX_VERSION=7.4
+LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
+LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
 PLAYOS_SPEC_COMMIT=d56859a02a59972929cb23f55c12a8a71a28b844  # S83 Linux 7.4 kernel upgrade sprint

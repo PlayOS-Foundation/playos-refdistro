@@ -41,7 +41,7 @@ efi_build() {
         "$STAGING/usr/lib/crt0-efi-x86_64.o" "$WORK/$name.o" \
         -L"$STAGING/usr/lib" -lefi -lgnuefi -o "$WORK/$name.so"
     "$CROSS"objcopy -j .text -j .sdata -j .data -j .dynamic -j .dynsym \
-        -j .rel -j .rela -j .reloc -j .rodata -j .data.rel.ro --target=efi-app-x86_64 \
+        -j .rel -j .rela -j .reloc -j .rodata -j .data.rel.ro --output-target=efi-app-x86_64 \
         "$WORK/$name.so" "$WORK/$name.efi"
 }
 

@@ -221,7 +221,6 @@ run_qemu() {
         -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
         -drive if=pflash,format=raw,file="$ovmf_vars_tmp" \
         -kernel "$BZIMAGE" \
-        -initrd "$INITRAMFS" \
         -drive if=none,id=installed,format=raw,file="$INSTALLED_IMG",cache=writethrough \
         -device virtio-blk-pci,drive=installed \
         -append "console=ttyS0,115200n8 earlyprintk=serial,ttyS0,115200n8 quiet" \

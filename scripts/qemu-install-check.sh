@@ -133,7 +133,6 @@ timeout "$TIMEOUT" qemu-system-x86_64 \
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
     -drive if=pflash,format=raw,file="$OVMF_VARS_TMP" \
     -kernel "$BZIMAGE" \
-    -initrd "$INITRAMFS" \
     -append "console=ttyS0,115200n8 earlyprintk=serial,ttyS0,115200n8 playos.install.auto playos.install.auto=1 quiet" \
     -drive if=none,id=target,format=raw,file="$TARGET" \
     -device virtio-blk-pci,drive=target \

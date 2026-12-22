@@ -83,7 +83,6 @@ timeout "$TIMEOUT" qemu-system-x86_64 \
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
     -drive if=pflash,format=raw,file="$OVMF_VARS_TMP" \
     -kernel "$BZIMAGE" \
-    -initrd "$INITRAMFS" \
     -drive if=none,id=data,format=raw,file="$DATA_DISK" \
     -device virtio-blk-pci,drive=data \
     -append "console=ttyS0,115200n8 quiet playos.recovery $EXTRA_APPEND" \

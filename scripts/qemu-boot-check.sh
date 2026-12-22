@@ -86,8 +86,10 @@ for candidate in "$QEMU_OUTPUT/images/bzImage" "$QEMU_OUTPUT/build/linux-"*/arch
     fi
 done
 
-# The production kernel embeds the initramfs (CONFIG_INITRAMFS_SOURCE), so no
-# separate -initrd is needed. The development image loads it as a separate file.
+# All PlayOS kernels embed the rootfs.cpio initramfs (CONFIG_INITRAMFS_SOURCE),
+# so QEMU must not pass it again via -initrd: unpacking the same archive twice
+# duplicates the rootfs in RAM and can hit "write error" on larger images. The
+# development path still checks that the generated cpio exists.
 if [[ "$PRODUCTION" != "1" ]]; then
     for candidate in "$QEMU_OUTPUT/images/rootfs.cpio" "$QEMU_OUTPUT/images/rootfs.initramfs"; do
         if [[ -f "$candidate" ]]; then
@@ -183,7 +185,6 @@ else
         -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
         -drive if=pflash,format=raw,file="$OVMF_VARS_TMP" \
         -kernel "$BZIMAGE" \
-        -initrd "$INITRAMFS" \
         -drive if=none,id=data,format=raw,file="$DATA_DISK" \
         -device virtio-blk-pci,drive=data \
         -append "console=ttyS0,115200n8 earlyprintk=serial,ttyS0,115200n8 quiet" \

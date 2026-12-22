@@ -447,7 +447,6 @@ timeout "$TIMEOUT" qemu-system-x86_64 \
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
     -drive if=pflash,format=raw,file="$WORK/OVMF_VARS.fd" \
     -kernel "$BZIMAGE" \
-    -initrd "$INITRAMFS" \
     -drive if=none,id=data,format=raw,file="$DISK" \
     -device virtio-blk-pci,drive=data \
     -netdev user,id=n0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22 \

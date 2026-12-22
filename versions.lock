@@ -7,9 +7,10 @@
 # ── Buildroot ─────────────────────────────────────────────────────────────
 # Pinned Buildroot snapshot. REQUIRED: this is the single source of truth for
 # the toolchain, kernel headers, and all third-party package versions
-# (wlroots, Mesa, gcc, musl, wayland, ...). A known-good master snapshot is
-# pinned for now; migrate to an LTS release tag at the next release cycle.
-BUILDROOT_COMMIT=d38b4915e9437c5492836914c0a0fff12b4f1031
+# (wlroots, Mesa, gcc, musl, wayland, ...). Pinned to the 2026-12 master
+# snapshot (2027.02-git) for Mesa 26.3.2, linux-firmware 20261124 and 7.4
+# kernel headers; LTS migration remains a future decision.
+BUILDROOT_COMMIT=b13b064aaa1de5ef25ac898e83ca7380bb959a0f
 # Upstream moved off git.buildroot.net (the old cgit answers "repository not
 # found", which broke `make setup` and therefore every CI run). The GitHub
 # mirror is official and carries the same commits; the pin below is unchanged.

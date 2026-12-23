@@ -61,9 +61,10 @@ extern int  platform_playos_preconnect(void);
 /* ── Overlay interaction modes (Sprint 9) ──────────────────────────────── */
 
 enum overlay_mode {
-    OVERLAY_MODE_NORMAL,   /* Focus list: Resume / Quit / Performance Profile */
-    OVERLAY_MODE_PROFILE,  /* Performance profile selector */
-    OVERLAY_MODE_POWER,    /* Sleep / Restart / Shutdown menu */
+    OVERLAY_MODE_NORMAL,       /* Focus list: Resume / Quit / Performance Profile */
+    OVERLAY_MODE_PROFILE,      /* Performance profile selector */
+    OVERLAY_MODE_POWER,        /* Sleep / Restart / Shutdown menu */
+    OVERLAY_MODE_QUIT_CONFIRM, /* "Quit Game?" confirmation popup */
 };
 
 /* Focus items in the quick menu (OVERLAY_MODE_NORMAL). */
@@ -73,9 +74,6 @@ enum overlay_quick_item {
     OVERLAY_QUICK_PROFILE,
     OVERLAY_QUICK_COUNT,
 };
-
-/* Quit Game is destructive, so it must be held rather than tapped. */
-#define OVERLAY_QUIT_HOLD_MS 900
 
 /* ── Overlay state ─────────────────────────────────────────────────────── */
 
@@ -98,12 +96,8 @@ struct overlay_state {
     PlayOSPowerInfo   power_info;
     bool              power_info_valid;
 
-    /* S14 focus list. a_down tracks the A button's held state (the press
-     * edges in poll_input cannot express a hold); quit_hold_start_ms is the
-     * monotonic time the hold-A quit confirm started, or 0 when idle. */
+    /* S14 focus list. */
     int               quick_cursor;
-    int               a_down;
-    long long         quit_hold_start_ms;
 
     /* Set by about_to_show: the first poll after becoming visible returns the
      * presses the game received while the overlay was hidden (its frame loop
@@ -134,13 +128,11 @@ overlay_handle_about_to_show(void *data, struct playos_overlay_v1 *overlay)
     /* Always open on the top of the menu, with no half-charged confirm. */
     st->mode = OVERLAY_MODE_NORMAL;
     st->quick_cursor = OVERLAY_QUICK_RESUME;
-    st->quit_hold_start_ms = 0;
 
     /* Ignore the first input poll: everything queued while we were hidden is
      * gameplay input, and a stale B/A edge would dismiss (or activate) a menu
      * item before the user ever sees it. */
     st->just_shown = 1;
-    st->a_down = 0;
 
     /* Refresh the active-game status every time the overlay is raised. */
     memset(st->status_buf, 0, sizeof(st->status_buf));
@@ -165,7 +157,6 @@ overlay_handle_about_to_hide(void *data, struct playos_overlay_v1 *overlay)
 
     st->visible = false;
     st->shown_at_valid = false;
-    st->quit_hold_start_ms = 0;
 
     /* Sprint 17: the OSK goes down with the overlay. */
     osk_hide();
@@ -262,54 +253,66 @@ static int
 find_gamepad(void)
 {
     DIR *dir = opendir("/dev/input");
+    int preferred_fd = -1;
+    int fallback_fd = -1;
+    struct dirent *entry;
+
     if (!dir)
         return -1;
 
-    int best_fd = -1;
-    struct dirent *entry;
-
     while ((entry = readdir(dir)) != NULL) {
+        char path[320];
+        char name[256] = {0};
+        int fd;
+
         if (strncmp(entry->d_name, "event", 5) != 0)
             continue;
-
-        char path[320];
         snprintf(path, sizeof(path), "/dev/input/%s", entry->d_name);
-
-        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0)
             continue;
         if (!is_gamepad_device(fd)) {
             close(fd);
             continue;
         }
-
-        char name[256] = {0};
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
 
-        /* Prefer Xbox/ASUS controllers (ROG Ally) over generic HID. */
+        /* Dev companion virtual gamepad wins when present so on-device
+         * injection reaches the overlay; otherwise prefer Xbox/ASUS. */
+        if (strstr(name, "PlayOS Virtual Gamepad")) {
+            if (preferred_fd >= 0)
+                close(preferred_fd);
+            preferred_fd = fd;
+            break;
+        }
         if (strstr(name, "Xbox") || strstr(name, "xbox") ||
             strstr(name, "Microsoft") || strstr(name, "ASUE") ||
             strstr(name, "ASUS") || strstr(name, "ROG Ally") ||
             strstr(name, "Gamepad")) {
-            closedir(dir);
-            return fd;
-        }
-
-        if (best_fd < 0)
-            best_fd = fd;
-        else
+            if (preferred_fd >= 0)
+                close(preferred_fd);
+            preferred_fd = fd;
+        } else if (fallback_fd < 0) {
+            fallback_fd = fd;
+        } else {
             close(fd);
+        }
     }
 
     closedir(dir);
-    return best_fd;
+    if (preferred_fd >= 0) {
+        if (fallback_fd >= 0)
+            close(fallback_fd);
+        return preferred_fd;
+    }
+    return fallback_fd;
 }
 
 static void
 poll_input(int fd, int *a_pressed, int *b_pressed,
            int *vol_up_pressed, int *vol_down_pressed,
            int *dpad_left_pressed, int *dpad_right_pressed,
-           int *select_pressed, int *a_down)
+           int *select_pressed)
 {
     *a_pressed = 0;
     *b_pressed = 0;
@@ -347,11 +350,7 @@ poll_input(int fd, int *a_pressed, int *b_pressed,
         if (ev.type != EV_KEY)
             continue;
 
-        /* A is tracked as a held state as well as a press edge, so the menu
-         * can require a hold to confirm Quit. *a_down persists across frames
-         * (it is only updated by an event), so a release must clear it. */
         if (ev.code == BTN_SOUTH) {
-            *a_down = ev.value ? 1 : 0;
             if (ev.value == 1)
                 *a_pressed = 1;
             continue;
@@ -429,6 +428,518 @@ overlay_thermal_name(int state)
     }
 }
 
+/* ── PlayOS-themed popup rendering ──────────────────────────────────────
+ * The overlay shares the shell's default blue palette and modal geometry:
+ * a dimmed game backdrop, a rounded deep-navy panel with a bright focus
+ * border, accent-blue rows and shell-style action pills. Inter is loaded
+ * from the shell asset tree when present, with raylib's default as fallback. */
+
+static Font g_font_body;
+static Font g_font_semibold;
+static int  g_font_body_ok;
+static int  g_font_semibold_ok;
+
+static void
+overlay_load_fonts(void)
+{
+    static const char *body_paths[] = {
+        "/usr/share/playos-shell/assets/fonts/Inter-Regular.ttf",
+        "assets/fonts/Inter-Regular.ttf",
+        NULL
+    };
+    static const char *bold_paths[] = {
+        "/usr/share/playos-shell/assets/fonts/Inter-SemiBold.ttf",
+        "assets/fonts/Inter-SemiBold.ttf",
+        NULL
+    };
+
+    for (int i = 0; body_paths[i]; i++) {
+        if (access(body_paths[i], R_OK) != 0)
+            continue;
+        g_font_body = LoadFontEx(body_paths[i], 64, NULL, 0);
+        if (IsFontValid(g_font_body)) {
+            SetTextureFilter(g_font_body.texture, TEXTURE_FILTER_BILINEAR);
+            g_font_body_ok = 1;
+            break;
+        }
+    }
+    for (int i = 0; bold_paths[i]; i++) {
+        if (access(bold_paths[i], R_OK) != 0)
+            continue;
+        g_font_semibold = LoadFontEx(bold_paths[i], 64, NULL, 0);
+        if (IsFontValid(g_font_semibold)) {
+            SetTextureFilter(g_font_semibold.texture, TEXTURE_FILTER_BILINEAR);
+            g_font_semibold_ok = 1;
+            break;
+        }
+    }
+}
+
+static void
+overlay_unload_fonts(void)
+{
+    if (g_font_body_ok)
+        UnloadFont(g_font_body);
+    if (g_font_semibold_ok)
+        UnloadFont(g_font_semibold);
+    g_font_body_ok = 0;
+    g_font_semibold_ok = 0;
+}
+
+static Font
+overlay_font(int bold)
+{
+    if (bold && g_font_semibold_ok)
+        return g_font_semibold;
+    if (g_font_body_ok)
+        return g_font_body;
+    return GetFontDefault();
+}
+
+static float
+overlay_text_width(const char *text, float size, int bold)
+{
+    if (!text || !text[0])
+        return 0.0f;
+    return MeasureTextEx(overlay_font(bold), text, size, size * 0.015f).x;
+}
+
+static float
+overlay_text_height(const char *text, float size, int bold)
+{
+    if (!text || !text[0])
+        return size;
+    return MeasureTextEx(overlay_font(bold), text, size, size * 0.015f).y;
+}
+
+static void
+overlay_text(const char *text, float x, float y, float size, Color color,
+             int bold)
+{
+    DrawTextEx(overlay_font(bold), text, (Vector2){ x, y }, size,
+               size * 0.015f, color);
+}
+
+static float
+overlay_roundness(Rectangle r, float radius)
+{
+    float m = r.width < r.height ? r.width : r.height;
+    float rn;
+
+    if (m <= 0.0f)
+        return 0.0f;
+    rn = (2.0f * radius) / m;
+    if (rn > 1.0f)
+        rn = 1.0f;
+    return rn;
+}
+
+static void
+overlay_round_rect(Rectangle r, float radius, Color c)
+{
+    DrawRectangleRounded(r, overlay_roundness(r, radius), 16, c);
+}
+
+static void
+overlay_round_outline(Rectangle r, float radius, float thick, Color c)
+{
+    DrawRectangleRoundedLinesEx(r, overlay_roundness(r, radius), 16, thick, c);
+}
+
+static void
+overlay_draw_backdrop(int w, int h)
+{
+    DrawRectangle(0, 0, w, h, (Color){ 0, 0, 0, 150 });
+    DrawRectangle(0, 0, w, h, (Color){ 6, 20, 46, 45 });
+}
+
+static void
+overlay_draw_panel(Rectangle r, float s)
+{
+    Rectangle shadow = { r.x, r.y + 10.0f * s, r.width, r.height };
+    Rectangle halo = { r.x - 3.0f * s, r.y - 3.0f * s,
+                       r.width + 6.0f * s, r.height + 6.0f * s };
+
+    overlay_round_rect(shadow, 22.0f * s, (Color){ 0, 0, 0, 90 });
+    overlay_round_outline(halo, 25.0f * s, 2.0f * s,
+                          (Color){ 77, 153, 255, 45 });
+    overlay_round_rect(r, 22.0f * s, (Color){ 12, 28, 58, 255 });
+    overlay_round_outline(r, 22.0f * s, 2.0f * s,
+                          (Color){ 115, 170, 255, 235 });
+}
+
+static void
+overlay_draw_header(Rectangle panel, float s, const char *title,
+                    const char *subtitle)
+{
+    float pad = 32.0f * s;
+
+    overlay_text("PlayOS", panel.x + pad, panel.y + pad, 13.0f * s,
+                 (Color){ 144, 207, 255, 255 }, 1);
+    overlay_text(title, panel.x + pad, panel.y + pad + 20.0f * s,
+                 30.0f * s, (Color){ 237, 242, 255, 255 }, 1);
+    if (subtitle && subtitle[0])
+        overlay_text(subtitle, panel.x + pad, panel.y + pad + 58.0f * s,
+                     14.0f * s, (Color){ 190, 200, 210, 255 }, 0);
+    DrawRectangleRec((Rectangle){ panel.x + pad, panel.y + pad + 86.0f * s,
+                                  panel.width - pad * 2.0f, 1.0f * s },
+                     (Color){ 35, 74, 101, 220 });
+}
+
+static float
+overlay_chip_width(const char *text, float s)
+{
+    float fs = 13.0f * s;
+    return overlay_text_width(text, fs, 1) + 18.0f * s;
+}
+
+static void
+overlay_draw_chip(float x, float y, float s, const char *text, Color fill)
+{
+    float fs = 13.0f * s;
+    float h = 24.0f * s;
+    float w = overlay_chip_width(text, s);
+    float th = overlay_text_height(text, fs, 1);
+
+    overlay_round_rect((Rectangle){ x, y, w, h }, h * 0.5f, fill);
+    overlay_text(text, x + 9.0f * s, y + (h - th) * 0.5f, fs,
+                 (Color){ 230, 242, 255, 255 }, 1);
+}
+
+static void
+overlay_draw_status_chips(const struct overlay_state *st, Rectangle panel,
+                          float s)
+{
+    char batt[48] = "Battery --";
+    char therm[32] = "Thermal --";
+    Color therm_fill = (Color){ 21, 50, 99, 235 };
+    float pad = 32.0f * s;
+    float gap = 8.0f * s;
+    float x_right = panel.x + panel.width - pad;
+    float y = panel.y + pad;
+    float tw, bw;
+
+    if (st->power_info_valid) {
+        if (st->power_info.battery_percent >= 0) {
+            const char *suffix = "";
+            if (st->power_info.power_state == PLAYOS_POWER_STATE_CHARGING)
+                suffix = " CHG";
+            else if (st->power_info.power_state == PLAYOS_POWER_STATE_CHARGED)
+                suffix = " AC";
+            snprintf(batt, sizeof(batt), "%d%%%s",
+                     st->power_info.battery_percent, suffix);
+        }
+        snprintf(therm, sizeof(therm), "%s",
+                 overlay_thermal_name(st->power_info.thermal_state));
+        if (st->power_info.thermal_state == PLAYOS_THERMAL_WARM)
+            therm_fill = (Color){ 126, 90, 38, 235 };
+        else if (st->power_info.thermal_state == PLAYOS_THERMAL_HOT ||
+                 st->power_info.thermal_state == PLAYOS_THERMAL_CRITICAL)
+            therm_fill = (Color){ 150, 55, 45, 235 };
+    }
+
+    tw = overlay_chip_width(therm, s);
+    overlay_draw_chip(x_right - tw, y, s, therm, therm_fill);
+    bw = overlay_chip_width(batt, s);
+    overlay_draw_chip(x_right - tw - gap - bw, y, s, batt,
+                      (Color){ 21, 50, 99, 235 });
+}
+
+static void
+overlay_draw_row(float x, float y, float w, float h, float s,
+                 const char *label, const char *value,
+                 int selected, int danger)
+{
+    Rectangle r = { x, y, w, h };
+    Color text_col;
+    Color sub_col;
+    float lsize = 22.0f * s;
+    float vsize = 15.0f * s;
+    float lh = overlay_text_height(label, lsize, 1);
+
+    if (selected) {
+        Color fill = danger ? (Color){ 228, 86, 78, 255 }
+                            : (Color){ 77, 153, 255, 255 };
+        Color halo = danger ? (Color){ 255, 170, 160, 110 }
+                            : (Color){ 190, 225, 255, 120 };
+        overlay_round_rect(r, 14.0f * s, fill);
+        overlay_round_outline((Rectangle){ x - 2.0f * s, y - 2.0f * s,
+                                           w + 4.0f * s, h + 4.0f * s },
+                              16.0f * s, 1.5f * s, halo);
+        text_col = (Color){ 7, 18, 38, 255 };
+        sub_col = (Color){ 22, 42, 70, 255 };
+    } else {
+        overlay_round_rect(r, 14.0f * s, (Color){ 15, 38, 68, 235 });
+        overlay_round_outline(r, 14.0f * s, 1.2f * s,
+                              (Color){ 35, 74, 101, 220 });
+        text_col = (Color){ 237, 242, 255, 255 };
+        sub_col = (Color){ 190, 200, 210, 255 };
+    }
+
+    overlay_text(label, x + 20.0f * s, y + (h - lh) * 0.5f - 1.0f * s,
+                 lsize, text_col, 1);
+    if (value && value[0]) {
+        float vw = overlay_text_width(value, vsize, 0);
+        float vh = overlay_text_height(value, vsize, 0);
+        overlay_text(value, x + w - 20.0f * s - vw,
+                     y + (h - vh) * 0.5f, vsize, sub_col, 0);
+    }
+}
+
+static void
+overlay_draw_action_pill(float x, float y, float w, float h, float s,
+                         const char *text, int filled, Color fill)
+{
+    float fs = 16.0f * s;
+    float tw = overlay_text_width(text, fs, 1);
+    float th = overlay_text_height(text, fs, 1);
+    Rectangle r = { x, y, w, h };
+
+    if (filled) {
+        overlay_round_rect(r, h * 0.5f, fill);
+        overlay_text(text, x + (w - tw) * 0.5f, y + (h - th) * 0.5f - 1.0f * s,
+                     fs, (Color){ 7, 18, 38, 255 }, 1);
+    } else {
+        overlay_round_rect(r, h * 0.5f, (Color){ 15, 38, 68, 220 });
+        overlay_round_outline(r, h * 0.5f, 1.4f * s,
+                              (Color){ 100, 148, 190, 220 });
+        overlay_text(text, x + (w - tw) * 0.5f, y + (h - th) * 0.5f - 1.0f * s,
+                     fs, (Color){ 237, 242, 255, 255 }, 1);
+    }
+}
+
+static void
+overlay_draw_volume(float x, float y, float w, float s,
+                    const PlayOSAudioInfo *audio)
+{
+    char label[64];
+    float fs = 14.0f * s;
+    float frac = audio->master_volume;
+    Color fill = (Color){ 77, 153, 255, 255 };
+    float bar_y = y + 22.0f * s;
+    float bar_h = 8.0f * s;
+
+    if (frac < 0.0f)
+        frac = 0.0f;
+    if (frac > 1.0f)
+        frac = 1.0f;
+    if (audio->muted) {
+        fill = (Color){ 120, 130, 145, 255 };
+        snprintf(label, sizeof(label), "Volume  %.0f%%  (muted)",
+                 frac * 100.0f);
+    } else {
+        snprintf(label, sizeof(label), "Volume  %.0f%%", frac * 100.0f);
+    }
+    overlay_text(label, x, y, fs, (Color){ 190, 200, 210, 255 }, 0);
+    overlay_round_rect((Rectangle){ x, bar_y, w, bar_h }, bar_h * 0.5f,
+                       (Color){ 21, 50, 99, 235 });
+    if (frac > 0.0f) {
+        float fw = w * frac;
+        if (fw < bar_h)
+            fw = bar_h;
+        overlay_round_rect((Rectangle){ x, bar_y, fw, bar_h },
+                           bar_h * 0.5f, fill);
+    }
+}
+
+static void
+overlay_draw_hints(Rectangle panel, float s, const char *text)
+{
+    float fs = 13.0f * s;
+    float tw = overlay_text_width(text, fs, 0);
+    float th = overlay_text_height(text, fs, 0);
+    overlay_text(text, panel.x + (panel.width - tw) * 0.5f,
+                 panel.y + panel.height - 32.0f * s - th, fs,
+                 (Color){ 190, 200, 210, 255 }, 0);
+}
+
+static void
+overlay_draw_normal(const struct overlay_state *st,
+                    const PlayOSAudioInfo *audio, float s, Rectangle panel)
+{
+    static const char *labels[OVERLAY_QUICK_COUNT] = {
+        "Resume Game", "Quit Game", "Performance Profile"
+    };
+    char game_line[192];
+    char game_id[128] = {0};
+    float pad = 32.0f * s;
+    float row_x = panel.x + pad;
+    float row_w = panel.width - pad * 2.0f;
+    float row_h = 58.0f * s;
+    float gap = 10.0f * s;
+    float row_y = panel.y + pad + 104.0f * s;
+    const char *profile = st->power_info_valid
+        ? overlay_profile_name(st->power_info.active_profile)
+        : "Balanced";
+
+    if (st->status_valid) {
+        extract_game_id(st->status_buf, game_id, sizeof(game_id));
+        snprintf(game_line, sizeof(game_line), "Game: %s",
+                 game_id[0] ? game_id : "(no active game)");
+    } else {
+        snprintf(game_line, sizeof(game_line), "Game: (status unavailable)");
+    }
+
+    overlay_draw_header(panel, s, "Paused", game_line);
+    overlay_draw_status_chips(st, panel, s);
+    for (int i = 0; i < OVERLAY_QUICK_COUNT; i++) {
+        overlay_draw_row(row_x, row_y + (float)i * (row_h + gap),
+                         row_w, row_h, s, labels[i],
+                         (i == OVERLAY_QUICK_PROFILE) ? profile : NULL,
+                         i == st->quick_cursor,
+                         i == OVERLAY_QUICK_QUIT);
+    }
+    overlay_draw_volume(row_x, panel.y + panel.height - pad - 62.0f * s,
+                        row_w, s, audio);
+    overlay_draw_hints(panel, s,
+                       "A Select    B Resume    Up/Down Menu    Left/Right Volume    Select Power");
+}
+
+static void
+overlay_draw_profile(const struct overlay_state *st, float s, Rectangle panel)
+{
+    static const char *profiles[3] = {
+        "Balanced", "Power Save", "Performance"
+    };
+    float pad = 32.0f * s;
+    float row_x = panel.x + pad;
+    float row_w = panel.width - pad * 2.0f;
+    float row_h = 58.0f * s;
+    float gap = 10.0f * s;
+    float row_y = panel.y + pad + 104.0f * s;
+
+    overlay_draw_header(panel, s, "Performance Profile",
+                        "Choose how PlayOS balances power and performance");
+    for (int i = 0; i < 3; i++) {
+        const char *value = NULL;
+        if (st->power_info_valid &&
+            (int)st->power_info.active_profile == i)
+            value = "Current";
+        overlay_draw_row(row_x, row_y + (float)i * (row_h + gap),
+                         row_w, row_h, s, profiles[i], value,
+                         i == st->profile_index, 0);
+    }
+    overlay_draw_hints(panel, s, "A Apply    B Back    Up/Down or Left/Right Change");
+}
+
+static void
+overlay_draw_power(const struct overlay_state *st, float s, Rectangle panel)
+{
+    static const char *powers[3] = {
+        "Sleep", "Restart", "Shutdown"
+    };
+    float pad = 32.0f * s;
+    float row_x = panel.x + pad;
+    float row_w = panel.width - pad * 2.0f;
+    float row_h = 58.0f * s;
+    float gap = 10.0f * s;
+    float row_y = panel.y + pad + 104.0f * s;
+
+    overlay_draw_header(panel, s, "Power",
+                        "Sleep, restart, or shut down PlayOS");
+    for (int i = 0; i < 3; i++) {
+        overlay_draw_row(row_x, row_y + (float)i * (row_h + gap),
+                         row_w, row_h, s, powers[i], NULL,
+                         i == st->power_cursor, i == 2);
+    }
+    overlay_draw_hints(panel, s, "A Confirm    B Back    Up/Down Select");
+}
+
+static void
+overlay_draw_quit_confirm(const struct overlay_state *st, float s,
+                          Rectangle panel)
+{
+    char game_line[192];
+    char game_id[128] = {0};
+    float pad = 32.0f * s;
+    float btn_h = 46.0f * s;
+    float gap = 12.0f * s;
+    const char *quit_label = "A  Quit Game";
+    const char *cancel_label = "B  Cancel";
+    float w1 = overlay_text_width(quit_label, 16.0f * s, 1) + 32.0f * s;
+    float w2 = overlay_text_width(cancel_label, 16.0f * s, 1) + 32.0f * s;
+    float total = w1 + gap + w2;
+    float ax = panel.x + (panel.width - total) * 0.5f;
+    float ay = panel.y + panel.height - pad - btn_h;
+    float title_size = 32.0f * s;
+    float body_size = 18.0f * s;
+
+    if (st->status_valid) {
+        extract_game_id(st->status_buf, game_id, sizeof(game_id));
+        snprintf(game_line, sizeof(game_line), "Game: %s",
+                 game_id[0] ? game_id : "(no active game)");
+    } else {
+        snprintf(game_line, sizeof(game_line), "Game: (status unavailable)");
+    }
+
+    overlay_text("PlayOS", panel.x + pad, panel.y + pad, 13.0f * s,
+                 (Color){ 144, 207, 255, 255 }, 1);
+    overlay_text("Quit Game?", panel.x + pad, panel.y + pad + 20.0f * s,
+                 title_size, (Color){ 237, 242, 255, 255 }, 1);
+    overlay_text(game_line, panel.x + pad, panel.y + pad + 66.0f * s,
+                 14.0f * s, (Color){ 190, 200, 210, 255 }, 0);
+    overlay_text("Are you sure you want to quit the current game?",
+                 panel.x + pad, panel.y + pad + 98.0f * s, body_size,
+                 (Color){ 230, 238, 248, 255 }, 0);
+    overlay_text("Unsaved progress will be lost.", panel.x + pad,
+                 panel.y + pad + 124.0f * s, 14.0f * s,
+                 (Color){ 190, 200, 210, 255 }, 0);
+
+    overlay_draw_action_pill(ax, ay, w1, btn_h, s, quit_label, 1,
+                             (Color){ 228, 86, 78, 255 });
+    overlay_draw_action_pill(ax + w1 + gap, ay, w2, btn_h, s,
+                             cancel_label, 0, (Color){ 0, 0, 0, 0 });
+}
+
+static void
+overlay_draw_frame(const struct overlay_state *st,
+                   const PlayOSAudioInfo *audio, int w, int h)
+{
+    float s = (float)h / 720.0f;
+    float pw, ph;
+    Rectangle panel;
+
+    if (w <= 0 || h <= 0)
+        return;
+    if (s < 0.5f)
+        s = 0.5f;
+
+    if (st->mode == OVERLAY_MODE_QUIT_CONFIRM) {
+        pw = 600.0f * s;
+        ph = 300.0f * s;
+    } else if (st->mode == OVERLAY_MODE_NORMAL) {
+        pw = 600.0f * s;
+        ph = 470.0f * s;
+    } else {
+        pw = 600.0f * s;
+        ph = 430.0f * s;
+    }
+    if (pw > (float)w * 0.88f)
+        pw = (float)w * 0.88f;
+    if (ph > (float)h * 0.90f)
+        ph = (float)h * 0.90f;
+    panel = (Rectangle){ ((float)w - pw) * 0.5f,
+                         ((float)h - ph) * 0.5f, pw, ph };
+
+    overlay_draw_backdrop(w, h);
+    overlay_draw_panel(panel, s);
+    switch (st->mode) {
+    case OVERLAY_MODE_QUIT_CONFIRM:
+        overlay_draw_quit_confirm(st, s, panel);
+        break;
+    case OVERLAY_MODE_PROFILE:
+        overlay_draw_profile(st, s, panel);
+        break;
+    case OVERLAY_MODE_POWER:
+        overlay_draw_power(st, s, panel);
+        break;
+    case OVERLAY_MODE_NORMAL:
+    default:
+        overlay_draw_normal(st, audio, s, panel);
+        break;
+    }
+}
+
 /* ── Entry point ───────────────────────────────────────────────────────── */
 
 int
@@ -488,6 +999,8 @@ main(int argc, char *argv[])
     bool first_frame = true;
     bool audio_defaults_applied = false;
 
+    overlay_load_fonts();
+
     while (!WindowShouldClose()) {
         int a_pressed = 0;
         int b_pressed = 0;
@@ -499,7 +1012,7 @@ main(int argc, char *argv[])
         poll_input(evdev_fd, &a_pressed, &b_pressed,
                    &vol_up_pressed, &vol_down_pressed,
                    &dpad_left_pressed, &dpad_right_pressed,
-                   &select_pressed, &st.a_down);
+                   &select_pressed);
 
         /* The overlay only owns input while it is visible; when it is hidden
          * the game must receive its buttons. poll_input() above has already
@@ -514,7 +1027,6 @@ main(int argc, char *argv[])
             dpad_left_pressed = 0;
             dpad_right_pressed = 0;
             select_pressed = 0;
-            st.quit_hold_start_ms = 0;
         }
 
         /* Just became visible: this poll drained the presses the player made
@@ -530,8 +1042,6 @@ main(int argc, char *argv[])
             dpad_left_pressed = 0;
             dpad_right_pressed = 0;
             select_pressed = 0;
-            st.a_down = 0;
-            st.quit_hold_start_ms = 0;
         }
 
         /* Sprint 17: feed the OSK's keypad device from the decoded gamepad. */
@@ -560,6 +1070,15 @@ main(int argc, char *argv[])
 
         if (osk_visible()) {
             /* Sprint 17: the OSK owns the controller while it is up. */
+        } else if (st.mode == OVERLAY_MODE_QUIT_CONFIRM) {
+            if (a_pressed) {
+                if (playos_trusted_terminate_game(-1) != 0)
+                    fprintf(stderr, "overlay: TerminateGame failed\n");
+                platform_playos_flush();
+                st.mode = OVERLAY_MODE_NORMAL;
+            } else if (b_pressed) {
+                st.mode = OVERLAY_MODE_NORMAL;
+            }
         } else if (st.mode == OVERLAY_MODE_POWER) {
             if (vol_up_pressed) {
                 if (st.power_cursor > 0)
@@ -586,6 +1105,14 @@ main(int argc, char *argv[])
             if (b_pressed)
                 st.mode = OVERLAY_MODE_NORMAL;
         } else if (st.mode == OVERLAY_MODE_PROFILE) {
+            if (vol_up_pressed || dpad_left_pressed) {
+                if (st.profile_index > 0)
+                    st.profile_index--;
+            }
+            if (vol_down_pressed || dpad_right_pressed) {
+                if (st.profile_index < 2)
+                    st.profile_index++;
+            }
             if (a_pressed) {
                 if (playos_trusted_set_perf_profile(-1, st.profile_index) != 0)
                     fprintf(stderr, "overlay: SetPerfProfile failed\n");
@@ -595,18 +1122,16 @@ main(int argc, char *argv[])
             if (b_pressed)
                 st.mode = OVERLAY_MODE_NORMAL;
         } else {
-            /* NORMAL: focus list — Resume Game / Quit Game / Performance
-             * Profile. Up/Down moves focus, A activates the focused item, B
-             * resumes (hides the overlay) and never quits, Left/Right steps
-             * the volume. Quit is item-only and needs a hold-A confirm. */
+            /* NORMAL: Resume Game / Quit Game / Performance Profile.
+             * Up/Down moves focus, A activates the focused item, B resumes
+             * (hides the overlay) and never quits, Left/Right steps volume.
+             * Quit opens the confirmation popup instead of quitting at once. */
             if (vol_up_pressed) {
                 st.quick_cursor = (st.quick_cursor + OVERLAY_QUICK_COUNT - 1)
                                   % OVERLAY_QUICK_COUNT;
-                st.quit_hold_start_ms = 0;
             }
             if (vol_down_pressed) {
                 st.quick_cursor = (st.quick_cursor + 1) % OVERLAY_QUICK_COUNT;
-                st.quit_hold_start_ms = 0;
             }
 
             if (dpad_left_pressed || dpad_right_pressed) {
@@ -621,43 +1146,19 @@ main(int argc, char *argv[])
 
             if (b_pressed && overlay) {
                 /* B = resume: hide the overlay, never quit the game. */
-                st.quit_hold_start_ms = 0;
                 playos_overlay_v1_request_dismiss(overlay);
                 platform_playos_flush();
             }
 
-            if (st.quick_cursor == OVERLAY_QUICK_RESUME) {
-                st.quit_hold_start_ms = 0;
-                if (a_pressed && overlay) {
-                    playos_overlay_v1_request_dismiss(overlay);
-                    platform_playos_flush();
-                }
-            } else if (st.quick_cursor == OVERLAY_QUICK_QUIT) {
-                /* Destructive: require A to be held for OVERLAY_QUIT_HOLD_MS. */
-                if (a_pressed && st.quit_hold_start_ms == 0) {
-                    struct timespec now;
-                    clock_gettime(CLOCK_MONOTONIC, &now);
-                    st.quit_hold_start_ms =
-                        (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-                }
-                if (!st.a_down) {
-                    st.quit_hold_start_ms = 0;
-                } else if (st.quit_hold_start_ms > 0) {
-                    struct timespec now;
-                    clock_gettime(CLOCK_MONOTONIC, &now);
-                    long long now_ms = (long long)now.tv_sec * 1000 +
-                                       now.tv_nsec / 1000000;
-                    if (now_ms - st.quit_hold_start_ms >= OVERLAY_QUIT_HOLD_MS) {
-                        if (playos_trusted_terminate_game(-1) != 0)
-                            fprintf(stderr, "overlay: TerminateGame failed\n");
+            if (a_pressed) {
+                if (st.quick_cursor == OVERLAY_QUICK_RESUME) {
+                    if (overlay) {
+                        playos_overlay_v1_request_dismiss(overlay);
                         platform_playos_flush();
-                        st.quit_hold_start_ms = 0;
                     }
-                }
-            } else {
-                /* Performance Profile: open the selector sub-screen. */
-                st.quit_hold_start_ms = 0;
-                if (a_pressed) {
+                } else if (st.quick_cursor == OVERLAY_QUICK_QUIT) {
+                    st.mode = OVERLAY_MODE_QUIT_CONFIRM;
+                } else {
                     st.mode = OVERLAY_MODE_PROFILE;
                     st.profile_index = st.power_info_valid
                                        ? (int)st.power_info.active_profile
@@ -668,161 +1169,15 @@ main(int argc, char *argv[])
 
         BeginDrawing();
 
-        /* The OSK is transparent so the game or shell beneath it stays
-         * visible; the pause menu stays opaque. */
-        if (osk_visible())
-            ClearBackground(BLANK);
-        else
-            ClearBackground((Color){ 12, 12, 16, 255 });
-
+        /* The game stays visible behind the dimmed popup; the OSK is
+         * transparent and replaces the pause menu while it is up. */
+        ClearBackground(BLANK);
         if (osk_visible()) {
             /* Sprint 17: the OSK replaces the pause menu while it is up. */
             osk_frame(GetFrameTime());
         } else if (st.visible) {
-            int w = GetScreenWidth();
-            int h = GetScreenHeight();
-            int margin = w / 40;
-
-            DrawRectangle(0, 0, w, h, (Color){ 0, 0, 0, 150 });
-
-            DrawText("PlayOS", margin, margin, 48, RAYWHITE);
-
-            char line[512];
-            if (st.status_valid) {
-                char game_id[128];
-                extract_game_id(st.status_buf, game_id, sizeof(game_id));
-                snprintf(line, sizeof(line), "Game: %s",
-                         game_id[0] ? game_id : "(no active game)");
-            } else {
-                snprintf(line, sizeof(line), "Game: (status unavailable)");
-            }
-            DrawText(line, margin, margin + 64, 20, LIGHTGRAY);
-
-            if (st.shown_at_valid) {
-                struct timespec now;
-                clock_gettime(CLOCK_MONOTONIC, &now);
-                long elapsed = now.tv_sec - st.shown_at.tv_sec;
-                snprintf(line, sizeof(line), "Elapsed: %lds", elapsed);
-                DrawText(line, margin, margin + 92, 20, LIGHTGRAY);
-            }
-
-            /* Live power + thermal status (Sprint 9). */
-            char power_line[256];
-            if (st.power_info_valid) {
-                char batt[64];
-                if (st.power_info.battery_percent >= 0) {
-                    const char *ac = "";
-                    if (st.power_info.power_state == PLAYOS_POWER_STATE_CHARGING)
-                        ac = " (Charging)";
-                    else if (st.power_info.power_state == PLAYOS_POWER_STATE_CHARGED)
-                        ac = " (AC)";
-                    snprintf(batt, sizeof(batt), "Battery: %d%%%s",
-                             st.power_info.battery_percent, ac);
-                } else {
-                    snprintf(batt, sizeof(batt), "Battery: --");
-                }
-                snprintf(power_line, sizeof(power_line), "%s   Thermal: %s",
-                         batt, overlay_thermal_name(st.power_info.thermal_state));
-            } else {
-                snprintf(power_line, sizeof(power_line),
-                         "Battery: --   Thermal: --");
-            }
-            DrawText(power_line, margin, margin + 120, 20, LIGHTGRAY);
-
-            if (st.power_info_valid &&
-                (st.power_info.cpu_temp_c >= 0 || st.power_info.gpu_temp_c >= 0)) {
-                char temp_line[128];
-                if (st.power_info.cpu_temp_c >= 0 && st.power_info.gpu_temp_c >= 0)
-                    snprintf(temp_line, sizeof(temp_line), "CPU: %dC   GPU: %dC",
-                             st.power_info.cpu_temp_c, st.power_info.gpu_temp_c);
-                else if (st.power_info.cpu_temp_c >= 0)
-                    snprintf(temp_line, sizeof(temp_line), "CPU: %dC",
-                             st.power_info.cpu_temp_c);
-                else
-                    snprintf(temp_line, sizeof(temp_line), "GPU: %dC",
-                             st.power_info.gpu_temp_c);
-                DrawText(temp_line, margin, margin + 148, 20, LIGHTGRAY);
-            }
-
-            snprintf(line, sizeof(line), "Volume: %.0f%%%s",
-                     audio_info.master_volume * 100.0f,
-                     audio_info.muted ? "  (muted)" : "");
-            DrawText(line, margin, margin + 176, 20,
-                     audio_info.muted ? ORANGE : LIGHTGRAY);
-
-            /* Quick menu focus list (NORMAL mode). */
-            if (st.mode == OVERLAY_MODE_NORMAL) {
-                static const char *quick[OVERLAY_QUICK_COUNT] = {
-                    "Resume Game", "Quit Game", "Performance Profile"
-                };
-                DrawText("Menu:", margin, margin + 204, 20, RAYWHITE);
-                for (int i = 0; i < OVERLAY_QUICK_COUNT; i++) {
-                    char item[96];
-                    const char *mark = (i == st.quick_cursor) ? "> " : "  ";
-                    if (i == OVERLAY_QUICK_QUIT && st.quit_hold_start_ms > 0) {
-                        /* Show hold-to-confirm progress. */
-                        struct timespec now;
-                        clock_gettime(CLOCK_MONOTONIC, &now);
-                        long long now_ms = (long long)now.tv_sec * 1000 +
-                                           now.tv_nsec / 1000000;
-                        long long pct = (now_ms - st.quit_hold_start_ms) * 100 /
-                                        OVERLAY_QUIT_HOLD_MS;
-                        if (pct < 0)
-                            pct = 0;
-                        if (pct > 100)
-                            pct = 100;
-                        snprintf(item, sizeof(item), "%sQuit Game  [%lld%%]",
-                                 mark, pct);
-                    } else {
-                        snprintf(item, sizeof(item), "%s%s", mark, quick[i]);
-                    }
-                    DrawText(item, margin, margin + 232 + i * 28, 20,
-                             (i == st.quick_cursor) ? YELLOW : LIGHTGRAY);
-                }
-            }
-
-            /* Performance profile selector. */
-            if (st.mode == OVERLAY_MODE_PROFILE) {
-                DrawText("Profile:", margin, margin + 204, 20, RAYWHITE);
-                static const char *profiles[3] = {
-                    "Balanced", "Power Save", "Performance"
-                };
-                for (int i = 0; i < 3; i++) {
-                    char item[64];
-                    snprintf(item, sizeof(item), "%s%s",
-                             (i == st.profile_index) ? "> " : "  ",
-                             profiles[i]);
-                    DrawText(item, margin, margin + 232 + i * 28, 20,
-                             (i == st.profile_index) ? YELLOW : LIGHTGRAY);
-                }
-            }
-
-            /* Power menu (Sleep / Restart / Shutdown). */
-            if (st.mode == OVERLAY_MODE_POWER) {
-                DrawText("Power:", margin, margin + 204, 20, RAYWHITE);
-                static const char *powers[3] = {
-                    "Sleep", "Restart", "Shutdown"
-                };
-                for (int i = 0; i < 3; i++) {
-                    char item[64];
-                    snprintf(item, sizeof(item), "%s%s",
-                             (i == st.power_cursor) ? "> " : "  ",
-                             powers[i]);
-                    DrawText(item, margin, margin + 232 + i * 28, 20,
-                             (i == st.power_cursor) ? YELLOW : LIGHTGRAY);
-                }
-            }
-
-            const char *hint;
-            if (st.mode == OVERLAY_MODE_PROFILE)
-                hint = "A: Apply    B: Back    Left/Right: Change";
-            else if (st.mode == OVERLAY_MODE_POWER)
-                hint = "A: Confirm    B: Back    Up/Down: Select";
-            else if (st.quick_cursor == OVERLAY_QUICK_QUIT)
-                hint = "Hold A: Quit Game    B: Resume    Up/Down: Menu    Left/Right: Volume";
-            else
-                hint = "A: Select    B: Resume    Up/Down: Menu    Left/Right: Volume    Select: Power";
-            DrawText(hint, margin, h - margin - 30, 20, GRAY);
+            overlay_draw_frame(&st, &audio_info, GetScreenWidth(),
+                               GetScreenHeight());
         }
 
         EndDrawing();
@@ -866,6 +1221,7 @@ main(int argc, char *argv[])
         }
     }
 
+    overlay_unload_fonts();
     CloseWindow();
     if (evdev_fd >= 0)
         close(evdev_fd);

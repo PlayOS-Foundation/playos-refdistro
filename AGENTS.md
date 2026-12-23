@@ -4,6 +4,10 @@
 
 This repository is the **reference distribution** — the Buildroot `br2-external` tree that assembles all PlayOS components into a bootable, immutable system image for the ASUS ROG Ally (and QEMU for development). This is where the OS image is built. With two deliberate exceptions, no C code lives here: the trusted in-game overlay client (`src/playos-overlay/`, Sprint 7) and the standalone installer (`src/playos-installer/`, Sprint 10) are reference-distro-specific and are built from source in this repo.
 
+## Agent skills
+
+Repository-local skills live in `.kimi-code/skills/` (with user-scope shims in `~/.kimi-code/skills/`). Start with `playos-build-release/SKILL.md` for the distribution build, validation, pin-update and tag/release loop; `ally-images`, `rogallydeveloper` and `playos-raylib` cover Ally media/flashing, the on-device dev loop and game builds.
+
 ## Specification Reference
 
 Before touching any file here, read:

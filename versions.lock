@@ -29,7 +29,7 @@ PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 displ
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=f031cee1f27799b041e852f0a794022f8f9df12f  # S23.4 update check retry + no_network reason
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
-PLAYOS_SHELL_COMMIT=654992003b3a60a0759150ded1a550ab0f7dd123  # update modal actions / no cyan accent
+PLAYOS_SHELL_COMMIT=89e3f0a  # shared Downloads queue and Downloads tab
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

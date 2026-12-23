@@ -98,6 +98,11 @@ struct overlay_state {
 
     /* S14 focus list. */
     int               quick_cursor;
+    int               quitting;         /* terminate sent; wait for hide */
+
+    /* Hardware volume-key nodes (ROG Ally vendor keyboard). */
+    int               volume_fds[8];
+    int               volume_fd_count;
 
     /* Set by about_to_show: the first poll after becoming visible returns the
      * presses the game received while the overlay was hidden (its frame loop
@@ -128,6 +133,7 @@ overlay_handle_about_to_show(void *data, struct playos_overlay_v1 *overlay)
     /* Always open on the top of the menu, with no half-charged confirm. */
     st->mode = OVERLAY_MODE_NORMAL;
     st->quick_cursor = OVERLAY_QUICK_RESUME;
+    st->quitting = 0;
 
     /* Ignore the first input poll: everything queued while we were hidden is
      * gameplay input, and a stale B/A edge would dismiss (or activate) a menu
@@ -157,6 +163,7 @@ overlay_handle_about_to_hide(void *data, struct playos_overlay_v1 *overlay)
 
     st->visible = false;
     st->shown_at_valid = false;
+    st->quitting = 0;
 
     /* Sprint 17: the OSK goes down with the overlay. */
     osk_hide();
@@ -306,6 +313,71 @@ find_gamepad(void)
         return preferred_fd;
     }
     return fallback_fd;
+}
+
+static int
+is_volume_device(int fd)
+{
+    unsigned long key_bits[EVDEV_BITS(KEY_MAX)] = {0};
+
+    if (is_gamepad_device(fd))
+        return 0;
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0)
+        return 0;
+    return TEST_BIT(KEY_VOLUMEUP, key_bits) ||
+           TEST_BIT(KEY_VOLUMEDOWN, key_bits);
+}
+
+static void
+open_volume_nodes(struct overlay_state *st)
+{
+    DIR *dir = opendir("/dev/input");
+    struct dirent *entry;
+
+    st->volume_fd_count = 0;
+    if (!dir)
+        return;
+    while ((entry = readdir(dir)) != NULL &&
+           st->volume_fd_count < (int)(sizeof(st->volume_fds) /
+                                       sizeof(st->volume_fds[0]))) {
+        char path[320];
+        int fd;
+
+        if (strncmp(entry->d_name, "event", 5) != 0)
+            continue;
+        snprintf(path, sizeof(path), "/dev/input/%s", entry->d_name);
+        fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        if (!is_volume_device(fd)) {
+            close(fd);
+            continue;
+        }
+        st->volume_fds[st->volume_fd_count++] = fd;
+    }
+    closedir(dir);
+}
+
+static void
+poll_volume_nodes(struct overlay_state *st, int *up, int *down)
+{
+    struct input_event ev;
+
+    *up = 0;
+    *down = 0;
+    for (int i = 0; i < st->volume_fd_count; i++) {
+        for (;;) {
+            ssize_t n = read(st->volume_fds[i], &ev, sizeof(ev));
+            if (n != (ssize_t)sizeof(ev))
+                break;
+            if (ev.type != EV_KEY)
+                continue;
+            if (ev.code == KEY_VOLUMEUP && ev.value)
+                (*up)++;
+            else if (ev.code == KEY_VOLUMEDOWN && ev.value)
+                (*down)++;
+        }
+    }
 }
 
 static int
@@ -1004,6 +1076,7 @@ main(int argc, char *argv[])
     int evdev_fd = find_gamepad();
     if (evdev_fd < 0)
         fprintf(stderr, "overlay: no gamepad found — input disabled\n");
+    open_volume_nodes(&st);
 
     bool first_frame = true;
     bool audio_defaults_applied = false;
@@ -1018,6 +1091,8 @@ main(int argc, char *argv[])
         int dpad_left_pressed = 0;
         int dpad_right_pressed = 0;
         int select_pressed = 0;
+        int hw_vol_up = 0;
+        int hw_vol_down = 0;
         if (poll_input(evdev_fd, &a_pressed, &b_pressed,
                        &vol_up_pressed, &vol_down_pressed,
                        &dpad_left_pressed, &dpad_right_pressed,
@@ -1030,6 +1105,7 @@ main(int argc, char *argv[])
             if (evdev_fd < 0)
                 fprintf(stderr, "overlay: no gamepad found — input disabled\n");
         }
+        poll_volume_nodes(&st, &hw_vol_up, &hw_vol_down);
 
         /* The overlay only owns input while it is visible; when it is hidden
          * the game must receive its buttons. poll_input() above has already
@@ -1069,6 +1145,16 @@ main(int argc, char *argv[])
          * use it as the baseline for d-pad volume steps. */
         PlayOSAudioInfo audio_info;
         (void)playos_audio_get_info(&audio_info);
+        if (st.visible && (hw_vol_up || hw_vol_down)) {
+            float vol = audio_info.master_volume +
+                        0.05f * (float)(hw_vol_up - hw_vol_down);
+            if (vol < 0.0f)
+                vol = 0.0f;
+            if (vol > 1.0f)
+                vol = 1.0f;
+            if (playos_audio_set_master_volume(vol) == 0)
+                (void)playos_audio_get_info(&audio_info);
+        }
 
         /* Live power/thermal status (Sprint 9). playos_power_get_info()
          * caches sysfs reads for 1s internally, so per-frame calls are cheap. */
@@ -1088,11 +1174,18 @@ main(int argc, char *argv[])
         if (osk_visible()) {
             /* Sprint 17: the OSK owns the controller while it is up. */
         } else if (st.mode == OVERLAY_MODE_QUIT_CONFIRM) {
-            if (a_pressed) {
-                if (playos_trusted_terminate_game(-1) != 0)
+            if (st.quitting) {
+                /* Wait for the game to exit; compositor hides us. */
+            } else if (a_pressed) {
+                if (playos_trusted_terminate_game(-1) != 0) {
                     fprintf(stderr, "overlay: TerminateGame failed\n");
+                    st.mode = OVERLAY_MODE_NORMAL;
+                } else {
+                    /* Keep the confirmation panel up instead of flashing the
+                     * pause menu back while the game terminates. */
+                    st.quitting = 1;
+                }
                 platform_playos_flush();
-                st.mode = OVERLAY_MODE_NORMAL;
             } else if (b_pressed) {
                 st.mode = OVERLAY_MODE_NORMAL;
             }
@@ -1158,7 +1251,8 @@ main(int argc, char *argv[])
                     vol = 0.0f;
                 if (vol > 1.0f)
                     vol = 1.0f;
-                (void)playos_audio_set_master_volume(vol);
+                if (playos_audio_set_master_volume(vol) == 0)
+                    (void)playos_audio_get_info(&audio_info);
             }
 
             if (b_pressed && overlay) {
@@ -1242,6 +1336,8 @@ main(int argc, char *argv[])
     CloseWindow();
     if (evdev_fd >= 0)
         close(evdev_fd);
+    for (int i = 0; i < st.volume_fd_count; i++)
+        close(st.volume_fds[i]);
 
     return EXIT_SUCCESS;
 }

@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=c1bd0ac619421b1cafcccbb2daaf81eb7047a0e8  # Sprint 81 close-out
+PLAYOS_SPEC_COMMIT=5c2329297df73c3f6d952f20b576e84a01a9b2c2  # Sprint 82 reviewed against S81
 PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 display info from EDID preferred timing
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=f031cee1f27799b041e852f0a794022f8f9df12f  # S23.4 update check retry + no_network reason

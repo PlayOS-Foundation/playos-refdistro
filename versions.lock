@@ -24,12 +24,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=1bad27b3536dfc8f24e058af8ac266688f222bc0  # overlay popup + input fallback docs
+PLAYOS_SPEC_COMMIT=364f91af5752b984d38db8ff481fe1fd2bc844a2  # overlay volume/quit docs
 PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 display info from EDID preferred timing
 PLAYOS_RUNTIME_COMMIT=ea741255386a8481190b5f0175d519f669cee87b  # download pause/stop controls
 PLAYOS_INIT_COMMIT=6bbdc5e39105bf00b3e20ad8719d6bcc2760ba71  # download pause/stop controls
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
-PLAYOS_SHELL_COMMIT=e6a3ecb75de29525204f189fe655cd6143df07bc  # single Downloads queue with row actions
+PLAYOS_SHELL_COMMIT=986f584a7c00c75deade7723cd3d2a6e9611423f  # overlay key ownership fix
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

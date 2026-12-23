@@ -23,6 +23,11 @@ PLAYOS_SAMPLES_VERSION = 0.1.0
 PLAYOS_SAMPLES_SITE = $(BR2_EXTERNAL_PlayOS_PATH)/../src/playos-samples
 PLAYOS_SAMPLES_SITE_METHOD = local
 PLAYOS_SAMPLES_DEPENDENCIES = playos-platform-api playos-raylib wayland wayland-protocols
+# Sprint 64: optional header-only PERF telemetry for the benchmark samples. The
+# image build compiles samples directly (no SDK export); playos_perf.h is a
+# mirror of playos-tools/sdk/perf/playos_perf.h kept in this package directory.
+PLAYOS_SAMPLES_PERF_FLAGS = -DPLAYOS_HAVE_PERF=1 \
+	-I$(BR2_EXTERNAL_PlayOS_PATH)/package/playos-samples
 ifeq ($(BR2_PACKAGE_LIBGLVND),y)
 PLAYOS_SAMPLES_DEPENDENCIES += libglvnd
 endif
@@ -51,7 +56,8 @@ define PLAYOS_SAMPLES_BUILD_CMDS
 		-o $(@D)/audio-module/bin/game $(@D)/audio-module/src/main.c \
 		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
 	mkdir -p $(@D)/bullet-hell/bin
-	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 \
+	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 $(PLAYOS_SAMPLES_PERF_FLAGS) \
+		-D_POSIX_C_SOURCE=199309L \
 		-o $(@D)/bullet-hell/bin/game $(@D)/bullet-hell/src/main.c \
 		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
 	mkdir -p $(@D)/colors-palette/bin
@@ -63,7 +69,8 @@ define PLAYOS_SAMPLES_BUILD_CMDS
 		-o $(@D)/background-scrolling/bin/game $(@D)/background-scrolling/src/main.c \
 		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
 	mkdir -p $(@D)/bunnymark/bin
-	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 \
+	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 $(PLAYOS_SAMPLES_PERF_FLAGS) \
+		-D_POSIX_C_SOURCE=199309L \
 		-o $(@D)/bunnymark/bin/game $(@D)/bunnymark/src/main.c \
 		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
 	mkdir -p $(@D)/spotlight/bin
@@ -75,7 +82,8 @@ define PLAYOS_SAMPLES_BUILD_CMDS
 		-o $(@D)/fog/bin/game $(@D)/fog/src/main.c \
 		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
 	mkdir -p $(@D)/cel-shading/bin
-	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 \
+	$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 $(PLAYOS_SAMPLES_PERF_FLAGS) \
+		-D_POSIX_C_SOURCE=199309L \
 		-o $(@D)/cel-shading/bin/game $(@D)/cel-shading/src/main.c \
 		$(TARGET_LDFLAGS) -lraylib -lplayos -lm || exit 1
 	mkdir -p $(@D)/invaders/bin
@@ -106,13 +114,13 @@ define PLAYOS_SAMPLES_BUILD_CMDS
 		$(STAGING_DIR)/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
 		$(@D)/gen/xdg-shell-protocol.c || exit 1
 	if [ "$(BR2_PACKAGE_LIBGLVND)" = "y" ]; then \
-		$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 -I$(@D)/gen \
+		$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 $(PLAYOS_SAMPLES_PERF_FLAGS) -I$(@D)/gen \
 			-o $(@D)/gl-wsi-demo/bin/game \
 			$(@D)/gl-wsi-demo/src/main.c $(@D)/gen/xdg-shell-protocol.c \
 			$(TARGET_LDFLAGS) -lplayos -lEGL -lGLESv2 -lwayland-client -lwayland-egl -lm || exit 1; \
 	fi
 	if [ "$(BR2_PACKAGE_VULKAN_LOADER)" = "y" ]; then \
-		$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 -I$(@D)/gen \
+		$(TARGET_CC) $(TARGET_CFLAGS) -std=c99 $(PLAYOS_SAMPLES_PERF_FLAGS) -I$(@D)/gen \
 			-o $(@D)/vulkan-wsi-demo/bin/game \
 			$(@D)/vulkan-wsi-demo/src/main.c $(@D)/gen/xdg-shell-protocol.c \
 			$(TARGET_LDFLAGS) -lplayos -lvulkan -lwayland-client -lm || exit 1; \

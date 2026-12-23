@@ -1,0 +1,147 @@
+name: PlayOS Device Bench
+
+# Runs the benchmark suites on the self-hosted Ally and compares the report
+# against the checked-in ally-1080p baseline.
+#
+# Schedule:
+#   - nightly: bench-smoke (43 4 * * *)
+#   - weekly:  bench-full  (13 5 * * 0)
+# Manual dispatch picks the suite (default bench-smoke).
+#
+# Runner prerequisites match device-test.yml: labels self-hosted, linux, x64,
+# playos-ally; python3 + ssh; repository variable PLAYOS_ALLY_HOST.
+# A scheduled run whose preflight doctor fails records device_unavailable and
+# skips the suite instead of failing red; a manual dispatch fails.
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Benchmark suite to run
+        type: choice
+        options:
+          - bench-smoke
+          - bench-full
+        default: bench-smoke
+  schedule:
+    - cron: "43 4 * * *"
+    - cron: "13 5 * * 0"
+
+# Shared with device-test.yml: the two workflows must never drive one Ally
+# concurrently. A different group would not serialize them.
+concurrency:
+  group: playos-device-ally
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Benchmark suite on the Ally
+    runs-on: [self-hosted, Linux, X64, playos-ally]
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout tools
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-tools
+          path: playos-tools
+
+      - name: Checkout refdistro (scanner and sibling layout)
+        uses: actions/checkout@v4
+        with:
+          path: playos-refdistro
+
+      - name: Select suite
+        id: suite
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "${{ github.event.schedule }}" = "13 5 * * 0" ]; then
+              name=bench-full
+            else
+              name=bench-smoke
+            fi
+          else
+            name="${{ inputs.suite || 'bench-smoke' }}"
+          fi
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          echo "suite=${name}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preflight
+        id: preflight
+        working-directory: playos-tools/tools/playos-dev
+        env:
+          PLAYOS_ALLY_HOST: ${{ vars.PLAYOS_ALLY_HOST }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          mark_unavailable() {
+            local reason="$1"
+            mkdir -p output
+            printf '{"status":"device_unavailable","reason":"%s"}\n' \
+              "$reason" > output/device-unavailable.json
+            {
+              echo "### device_unavailable"
+              echo "Scheduled benchmark skipped: ${reason}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          }
+          if [ -z "${PLAYOS_ALLY_HOST:-}" ]; then
+            if [ "$EVENT_NAME" = "schedule" ]; then
+              mark_unavailable "PLAYOS_ALLY_HOST is not set"
+              exit 0
+            fi
+            echo "PLAYOS_ALLY_HOST repository variable is not set" >&2
+            exit 1
+          fi
+          mkdir -p .ci-ssh
+          ssh-keyscan -H "$PLAYOS_ALLY_HOST" 2>/dev/null > .ci-ssh/known_hosts
+          if ! python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" \
+               --ssh-known-hosts .ci-ssh/known_hosts doctor \
+               > /tmp/doctor.json 2> /tmp/doctor.err; then
+            if [ "$EVENT_NAME" = "schedule" ]; then
+              mark_unavailable "preflight doctor failed"
+              exit 0
+            fi
+            cat /tmp/doctor.err >&2 || true
+            cat /tmp/doctor.json || true
+            exit 1
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Run benchmark suite
+        if: steps.preflight.outputs.available == 'true'
+        working-directory: playos-tools/tools/playos-dev
+        env:
+          PLAYOS_ALLY_HOST: ${{ vars.PLAYOS_ALLY_HOST }}
+        run: |
+          set -euo pipefail
+          python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" \
+            --ssh-known-hosts .ci-ssh/known_hosts \
+            test --suite "${{ steps.suite.outputs.name }}" \
+            --baseline baselines/ally-1080p.json \
+            --tolerance-pct 10 --tolerance-temp 5 \
+            --report output/ci-report.json
+
+      - name: Scan artifacts for secrets
+        if: always()
+        run: |
+          bash playos-refdistro/scripts/scan-artifacts.sh \
+            playos-tools/tools/playos-dev/output
+
+      - name: Upload benchmark report and selected profiles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-bench-${{ steps.suite.outputs.name }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            playos-tools/tools/playos-dev/output/tests/**/report.json
+            playos-tools/tools/playos-dev/output/tests/**/targets/*/report.json
+            playos-tools/tools/playos-dev/output/tests/**/reports/*.json
+            playos-tools/tools/playos-dev/output/tests/**/reports/*.csv
+            playos-tools/tools/playos-dev/output/ci-report.json
+            playos-tools/tools/playos-dev/output/device-unavailable.json

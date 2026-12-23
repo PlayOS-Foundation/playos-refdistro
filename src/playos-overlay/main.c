@@ -308,7 +308,7 @@ find_gamepad(void)
     return fallback_fd;
 }
 
-static void
+static int
 poll_input(int fd, int *a_pressed, int *b_pressed,
            int *vol_up_pressed, int *vol_down_pressed,
            int *dpad_left_pressed, int *dpad_right_pressed,
@@ -323,10 +323,18 @@ poll_input(int fd, int *a_pressed, int *b_pressed,
     *select_pressed = 0;
 
     if (fd < 0)
-        return;
+        return 0;
 
     struct input_event ev;
-    while (read(fd, &ev, sizeof(ev)) == sizeof(ev)) {
+    for (;;) {
+        ssize_t n = read(fd, &ev, sizeof(ev));
+        if (n != (ssize_t)sizeof(ev)) {
+            if (n == 0)
+                return -1;
+            if (n < 0 && (errno == ENODEV || errno == EBADF || errno == EIO))
+                return -1;
+            break;
+        }
         /* D-pad via ABS_HAT (xpad / hid-asus on the ROG Ally). The kernel
          * emits one EV_ABS event per change (-1/0/1), so a non-zero value is
          * this frame's press edge. The overlay previously decoded only
@@ -371,6 +379,7 @@ poll_input(int fd, int *a_pressed, int *b_pressed,
         else if (ev.code == BTN_SELECT)
             *select_pressed = 1;
     }
+    return 0;
 }
 
 /* ── Minimal JSON field extraction ────────────────────────────────────── */
@@ -1009,10 +1018,18 @@ main(int argc, char *argv[])
         int dpad_left_pressed = 0;
         int dpad_right_pressed = 0;
         int select_pressed = 0;
-        poll_input(evdev_fd, &a_pressed, &b_pressed,
-                   &vol_up_pressed, &vol_down_pressed,
-                   &dpad_left_pressed, &dpad_right_pressed,
-                   &select_pressed);
+        if (poll_input(evdev_fd, &a_pressed, &b_pressed,
+                       &vol_up_pressed, &vol_down_pressed,
+                       &dpad_left_pressed, &dpad_right_pressed,
+                       &select_pressed) != 0) {
+            /* A dev virtual gamepad or a hot-unplugged controller can leave
+             * a dead evdev fd; re-scan so the physical pad takes over. */
+            if (evdev_fd >= 0)
+                close(evdev_fd);
+            evdev_fd = find_gamepad();
+            if (evdev_fd < 0)
+                fprintf(stderr, "overlay: no gamepad found — input disabled\n");
+        }
 
         /* The overlay only owns input while it is visible; when it is hidden
          * the game must receive its buttons. poll_input() above has already

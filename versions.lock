@@ -24,12 +24,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=02d4170c2313eb03f04f2f5d29d7172cb2982820  # S81/S82 transition readiness refined
+PLAYOS_SPEC_COMMIT=c1bd0ac619421b1cafcccbb2daaf81eb7047a0e8  # Sprint 81 close-out
 PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 display info from EDID preferred timing
 PLAYOS_RUNTIME_COMMIT=e680f2fef003e10db2db36d556737e0be650401f  # S21 profile IPC wrappers
 PLAYOS_INIT_COMMIT=f031cee1f27799b041e852f0a794022f8f9df12f  # S23.4 update check retry + no_network reason
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
-PLAYOS_SHELL_COMMIT=eb5372852710e602ddaf3bf6efc0779d2e971dbb  # S81 transition timing helpers
+PLAYOS_SHELL_COMMIT=3e21ed43070feefbe19f45f1082b5508be07edf2  # S81 screen transition framework
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 

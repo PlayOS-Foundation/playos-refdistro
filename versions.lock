@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=718d5457bb9ed25af878cf354a7e270ab88f7457  # overlay popup + quit confirmation docs
+PLAYOS_SPEC_COMMIT=1bad27b3536dfc8f24e058af8ac266688f222bc0  # overlay popup + input fallback docs
 PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 display info from EDID preferred timing
 PLAYOS_RUNTIME_COMMIT=ea741255386a8481190b5f0175d519f669cee87b  # download pause/stop controls
 PLAYOS_INIT_COMMIT=6bbdc5e39105bf00b3e20ad8719d6bcc2760ba71  # download pause/stop controls

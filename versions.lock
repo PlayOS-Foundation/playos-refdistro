@@ -32,7 +32,7 @@ PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash
 PLAYOS_SHELL_COMMIT=0a9b58ce152f31a7200d57d1aa67376d3edc9043  # S25 System Account panel
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
-PLAYOS_CLOUD_COMMIT=54cad17c0e8b08bf0f5ed39bf2caabbb73dd2ff3  # S25 account service/daemon
+PLAYOS_CLOUD_COMMIT=63e7ac0114d0edeb01208597d482015f043e30ca  # S25 account service/daemon
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

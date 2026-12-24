@@ -78,6 +78,7 @@ BR2_PACKAGE_PLAYOS_RECOVERY=y
 BR2_PACKAGE_PLAYOS_SAMPLES=y
 # Internet updates (S23.4): the QEMU target is the guest E2E harness.
 BR2_PACKAGE_PLAYOS_UPDATE_FETCH=y
+BR2_PACKAGE_PLAYOS_ACCOUNT=y
 
 # ── Packages — Installer tools (S13.7 runtime install) ─────────────
 BR2_PACKAGE_UTIL_LINUX=y

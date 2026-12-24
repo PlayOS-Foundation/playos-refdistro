@@ -1,0 +1,10 @@
+config BR2_PACKAGE_PLAYOS_ACCOUNT
+	bool "playos-account (PlayOSUniverse account daemon)"
+	depends on BR2_PACKAGE_PLAYOS_INIT
+	select BR2_PACKAGE_LIBCURL
+	select BR2_PACKAGE_CA_CERTIFICATES
+	help
+	  Trusted on-device PlayOSUniverse account daemon (Sprint 25): seals
+	  per-profile refresh tokens, speaks the Keycloak device/password/refresh
+	  grants, verifies/caches scoped Ed25519 tickets and serves the shell +
+	  per-game account fds.

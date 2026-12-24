@@ -142,6 +142,7 @@ BR2_TARGET_PLAYOS_CHANNEL="prod"
 
 # Internet updates: the only HTTP client in the image (S23.3)
 BR2_PACKAGE_PLAYOS_UPDATE_FETCH=y
+BR2_PACKAGE_PLAYOS_ACCOUNT=y
 
 # Sprint 67: compiler cache for faster CI/local rebuilds
 BR2_CCACHE=y

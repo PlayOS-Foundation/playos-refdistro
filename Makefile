@@ -48,7 +48,7 @@ SCRIPTS_DIR := $(CURDIR)/scripts
 # the morning through three image builds (S48).
 PLAYOS_LOCAL_PACKAGES := playos-init playos-runtime playos-compositor playos-shell \
 	playos-platform-api playos-raylib playos-raylib-gl43 playos-overlay playos-installer playos-samples \
-	playos-devd playos-net playos-recovery playos-lvgl playos-boot
+	playos-devd playos-net playos-recovery playos-lvgl playos-boot playos-account
 
 # Source shared logging (if present)
 -include $(SCRIPTS_DIR)/lib/playos_log.mk
@@ -64,6 +64,7 @@ PLAYOS_RUNTIME_COMMIT := $(shell grep -s '^PLAYOS_RUNTIME_COMMIT=' $(VERSIONS_LO
 PLAYOS_PLATFORM_API_COMMIT := $(shell grep -s '^PLAYOS_PLATFORM_API_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
 PLAYOS_SHELL_COMMIT := $(shell grep -s '^PLAYOS_SHELL_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
 PLAYOS_SAMPLES_COMMIT := $(shell grep -s '^PLAYOS_SAMPLES_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
+PLAYOS_CLOUD_COMMIT := $(shell grep -s '^PLAYOS_CLOUD_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
 
 # ── Default target ───────────────────────────────────────────────────────
 .DEFAULT_GOAL := help
@@ -145,6 +146,15 @@ setup: verify-pins ## Clone Buildroot, apply br2-external, check dependencies
 		echo "  -> playos-shell: checkout $(PLAYOS_SHELL_COMMIT)..."; \
 		git -C "$(CURDIR)/src/playos-shell" fetch origin && \
 		git -C "$(CURDIR)/src/playos-shell" checkout "$(PLAYOS_SHELL_COMMIT)"; \
+	fi
+	@if [ ! -d "$(CURDIR)/src/playos-cloud" ]; then \
+		echo "  -> playos-cloud..."; \
+		git clone https://github.com/PlayOS-Foundation/playos-cloud.git "$(CURDIR)/src/playos-cloud"; \
+	fi
+	@if [ -n "$(PLAYOS_CLOUD_COMMIT)" ] && [ -d "$(CURDIR)/src/playos-cloud/.git" ] && [ ! -L "$(CURDIR)/src/playos-cloud" ]; then \
+		echo "  -> playos-cloud: checkout $(PLAYOS_CLOUD_COMMIT)..."; \
+		git -C "$(CURDIR)/src/playos-cloud" fetch origin && \
+		git -C "$(CURDIR)/src/playos-cloud" checkout "$(PLAYOS_CLOUD_COMMIT)"; \
 	fi
 	@if [ ! -d "$(CURDIR)/src/playos-samples" ]; then \
 		echo "  -> playos-samples..."; \

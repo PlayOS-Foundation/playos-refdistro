@@ -24,14 +24,15 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=f6eef67ecb33b0ccdc701954ce551307556c089b  # Sprint 25 reviewed implementation-ready
-PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 display info from EDID preferred timing
+PLAYOS_SPEC_COMMIT=d3e7f12cca54945d407dbde0b53a8f9ff3a478e3  # Sprint 25 implementation result
+PLAYOS_PLATFORM_API_COMMIT=5d8410aae3669f4cf73e86073e472af3b8385b2a  # S25 playos_account API + transport
 PLAYOS_RUNTIME_COMMIT=ea741255386a8481190b5f0175d519f669cee87b  # download pause/stop controls
-PLAYOS_INIT_COMMIT=6bbdc5e39105bf00b3e20ad8719d6bcc2760ba71  # download pause/stop controls
+PLAYOS_INIT_COMMIT=c346cf9e555011b4805479100c73fc5a453b54a7  # S25 account supervision + SCM_RIGHTS bind
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
-PLAYOS_SHELL_COMMIT=986f584a7c00c75deade7723cd3d2a6e9611423f  # overlay key ownership fix
+PLAYOS_SHELL_COMMIT=0a9b58ce152f31a7200d57d1aa67376d3edc9043  # S25 System Account panel
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
+PLAYOS_CLOUD_COMMIT=45f76555b9fdf5d783aec6bb2ddd83a32685d89c  # S25 account service/daemon
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

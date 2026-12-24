@@ -24,8 +24,8 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=692dc595dfec5004274df19442cf27237f4d1f30  # Sprint 25 implementation result
-PLAYOS_PLATFORM_API_COMMIT=5d8410aae3669f4cf73e86073e472af3b8385b2a  # S25 playos_account API + transport
+PLAYOS_SPEC_COMMIT=4a873589c430620695f047f91d78b79de7a0fc46  # S25 on-device E2E result
+PLAYOS_PLATFORM_API_COMMIT=a1f2c11dd4c139582b7e848f380c018d7edec918  # S25 account API + frame_recv_json UAF fix
 PLAYOS_RUNTIME_COMMIT=ea741255386a8481190b5f0175d519f669cee87b  # download pause/stop controls
 PLAYOS_INIT_COMMIT=c346cf9e555011b4805479100c73fc5a453b54a7  # S25 account supervision + SCM_RIGHTS bind
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame

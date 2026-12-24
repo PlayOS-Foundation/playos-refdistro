@@ -14,6 +14,7 @@ cmake_install.cmake
 # !Makefile — we intentionally track the top-level developer Makefile
 
 # Cloned source dependencies (from make setup)
+src/playos-cloud
 src/playos-compositor
 src/playos-init
 src/playos-platform-api

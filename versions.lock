@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=2a64d69d56d487fd054a0cf47901506b692c3257  # device-profile lane before ROG Ally lane
+PLAYOS_SPEC_COMMIT=5f2aabbd1caa9281de594edaed616e6b79fc29f6  # Sprint 27 identity reconciliation
 PLAYOS_PLATFORM_API_COMMIT=7ace45e03687eb63ffcee288c18d55a55d11a79e  # S62 display info from EDID preferred timing
 PLAYOS_RUNTIME_COMMIT=ea741255386a8481190b5f0175d519f669cee87b  # download pause/stop controls
 PLAYOS_INIT_COMMIT=6bbdc5e39105bf00b3e20ad8719d6bcc2760ba71  # download pause/stop controls

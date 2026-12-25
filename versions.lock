@@ -24,10 +24,10 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=49c2118442e0660235cb0d6ce17d392d50637b46  # S87 device-profile build artifact + result
-PLAYOS_PLATFORM_API_COMMIT=b2171d5eb27e84a7c280e3eee8b567b979f14c9d  # S96 platform_profile read + S101 account register 0.5.0
+PLAYOS_SPEC_COMMIT=045d8d903429a9163d98f26457167be58847065d  # S87 device-profile + S96 Ally WMI result
+PLAYOS_PLATFORM_API_COMMIT=a55670bd322a3dfa08b0519a3218b5d6379bce9e  # S88 device API + S96 platform_profile read; 0.6.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
-PLAYOS_INIT_COMMIT=7e8700145bf91be8205f2e85d387f0528d7a45d2  # S96 platform_profile writer
+PLAYOS_INIT_COMMIT=3758054fa5e2cc819dcadc1111bcb888f341adad  # S88 device profile status + S96 platform_profile writer
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
 PLAYOS_SHELL_COMMIT=35f9c4943962f223a2aee626e9c9150c251b5b6f  # S102 shared store settings/downloads
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples

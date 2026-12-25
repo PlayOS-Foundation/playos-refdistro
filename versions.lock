@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=6ec6cecd556d16c1f0e9b2d1514a2032422b5998  # S26 live signup defers credentials to Keycloak
+PLAYOS_SPEC_COMMIT=60ae728864845ba489a1b2a7ec162385514a1bea  # S26 social buttons removed, signup direct to Keycloak
 PLAYOS_PLATFORM_API_COMMIT=a1f2c11dd4c139582b7e848f380c018d7edec918  # S25 account API + frame_recv_json UAF fix
 PLAYOS_RUNTIME_COMMIT=ea741255386a8481190b5f0175d519f669cee87b  # download pause/stop controls
 PLAYOS_INIT_COMMIT=c346cf9e555011b4805479100c73fc5a453b54a7  # S25 account supervision + SCM_RIGHTS bind
@@ -32,7 +32,7 @@ PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash
 PLAYOS_SHELL_COMMIT=0a9b58ce152f31a7200d57d1aa67376d3edc9043  # S25 System Account panel
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
-PLAYOS_CLOUD_COMMIT=f20bcb9e0ff9aa72cae4c021368c1e1ce20d883a  # S26 website BFF + S25 account service/daemon
+PLAYOS_CLOUD_COMMIT=14d9f2c1021c0710d69ff7eb7debb10b007fb095  # S26 website BFF + S25 account service/daemon
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

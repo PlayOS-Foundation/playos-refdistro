@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=9ae374778ace51b278adc27a12b033f82be6530f  # S87-S89/S96/S103-S108 spec close-out (Lane O complete)
+PLAYOS_SPEC_COMMIT=da077af08cfeed59b73b3bc2ff40bc69650d02a5  # S87-S89/S96/S103-S108 spec close-out (Lane O complete)
 PLAYOS_PLATFORM_API_COMMIT=66ff051394f82a6ca9e3a2425c93adfba69a3d3d  # S88 device API + S89 reserved action mapping; 0.6.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
 PLAYOS_INIT_COMMIT=3758054fa5e2cc819dcadc1111bcb888f341adad  # S88 device profile status + S96 platform_profile writer
@@ -34,7 +34,7 @@ PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional P
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=0e592217ffcb24ad21046246126606962493a797  # S86 profiles + S96 Ally sysfs contract
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
-PLAYOS_CLOUD_COMMIT=2e6c75c9302e89a7b8432240cbb6bf4782844849  # S103 VPS + PlayOS Keycloak theme (wider register, cache-bust)
+PLAYOS_CLOUD_COMMIT=fd05117a1d48f704601fcbec493bffd37ad87aff  # S103 VPS + PlayOS Keycloak theme (wider register, cache-bust)
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

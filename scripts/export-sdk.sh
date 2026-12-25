@@ -328,6 +328,38 @@ if ls "$TOOLCHAIN_SRC/bin/$PREFIX"-* >/dev/null 2>&1; then
     cp -a "$TOOLCHAIN_SRC/bin/$PREFIX"-* "$SDK/toolchain/bin/"
 fi
 
+# GNU ar searches <prefix>/lib/bfd-plugins for LTO plugins. Buildroot's host ar
+# installs an empty bfd-plugins directory while the GCC plugin lives under
+# libexec/gcc, so it archives LTO objects without a symbol table ("plugin needed
+# to handle lto object") and links fail. Link the plugin relative to the SDK
+# root so the tree stays relocatable.
+LTO_PLUGIN_REL=$(cd "$SDK/toolchain" && ls libexec/gcc/"$PREFIX"/*/liblto_plugin.so 2>/dev/null | head -1)
+[ -n "$LTO_PLUGIN_REL" ] || fail "GCC LTO plugin (liblto_plugin.so) missing from SDK toolchain"
+mkdir -p "$SDK/toolchain/lib/bfd-plugins"
+ln -sfn "../../$LTO_PLUGIN_REL" "$SDK/toolchain/lib/bfd-plugins/liblto_plugin.so"
+[ -e "$SDK/toolchain/lib/bfd-plugins/liblto_plugin.so" ] \
+    || fail "SDK LTO plugin link is broken: $SDK/toolchain/lib/bfd-plugins/liblto_plugin.so"
+
+# Verify the exported ar actually loads the plugin and the compiler links an
+# LTO archive (the plugin path is relative to argv[0], so this also catches a
+# relocation mistake in the SDK layout).
+LTO_TMP=$(mktemp -d)
+printf 'int playos_lto_probe(void) { return 0; }\n' > "$LTO_TMP/probe.c"
+printf 'int playos_lto_probe(void); int main(void) { return playos_lto_probe(); }\n' > "$LTO_TMP/main.c"
+"$SDK/toolchain/bin/$PREFIX-gcc" -flto -c "$LTO_TMP/probe.c" -o "$LTO_TMP/probe.o" \
+    || { rm -rf "$LTO_TMP"; fail "SDK LTO probe compile failed"; }
+"$SDK/toolchain/bin/$PREFIX-ar" rcs "$LTO_TMP/libprobe.a" "$LTO_TMP/probe.o" 2>"$LTO_TMP/ar.err" \
+    || { rm -rf "$LTO_TMP"; fail "SDK ar failed to archive an LTO object"; }
+if grep -q "plugin needed" "$LTO_TMP/ar.err"; then
+    LTO_ERR=$(cat "$LTO_TMP/ar.err")
+    rm -rf "$LTO_TMP"
+    fail "SDK ar did not load the LTO plugin: $LTO_ERR"
+fi
+"$SDK/toolchain/bin/$PREFIX-gcc" -flto "$LTO_TMP/main.c" "$LTO_TMP/libprobe.a" -o "$LTO_TMP/probe" \
+    || { rm -rf "$LTO_TMP"; fail "SDK gcc failed to link an LTO archive"; }
+rm -rf "$LTO_TMP"
+echo "==> Toolchain LTO: ar plugin + gcc link ok"
+
 # ── playos_sdl bridge (S106) ─────────────────────────────────────────────────
 # Static optional framework glue built after the toolchain + SDL3 framework
 # exist: libplayos input -> SDL virtual gamepad, lifecycle/SIGTERM, hints and

@@ -25,14 +25,14 @@ LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
 PLAYOS_SPEC_COMMIT=49c2118442e0660235cb0d6ce17d392d50637b46  # S87 device-profile build artifact + result
-PLAYOS_PLATFORM_API_COMMIT=b6e2ee77a5f000b4e82ed02db7dbfef38be7dde2  # S101 playos_account_register 0.5.0
+PLAYOS_PLATFORM_API_COMMIT=b2171d5eb27e84a7c280e3eee8b567b979f14c9d  # S96 platform_profile read + S101 account register 0.5.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
-PLAYOS_INIT_COMMIT=b58997f6b9e3957f0cd4c2c2348cb3b3e02a5df1  # S102 shared store profiles.json
+PLAYOS_INIT_COMMIT=7e8700145bf91be8205f2e85d387f0528d7a45d2  # S96 platform_profile writer
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
 PLAYOS_SHELL_COMMIT=35f9c4943962f223a2aee626e9c9150c251b5b6f  # S102 shared store settings/downloads
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
-PLAYOS_REFERENCE_DEVICES_COMMIT=bd9c9eff151fb448e6b8ee2f8373672adb0b77b7  # S86 validated device profiles
+PLAYOS_REFERENCE_DEVICES_COMMIT=0e592217ffcb24ad21046246126606962493a797  # S86 profiles + S96 Ally sysfs contract
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=73e105de8d209ba346347aba880ac196e35c2e90  # S102 account atomic write + CI store checkout
 

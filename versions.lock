@@ -34,7 +34,7 @@ PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional P
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=0e592217ffcb24ad21046246126606962493a797  # S86 profiles + S96 Ally sysfs contract
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
-PLAYOS_CLOUD_COMMIT=20d14dde4dccfc3ca85c50d8bcb39a9335a485c0  # S103 VPS + PlayOS Keycloak theme (wider register, cache-bust)
+PLAYOS_CLOUD_COMMIT=94eb67ebb1a00118e94859c077cdda730286d80e  # S103 VPS + PlayOS Keycloak theme (wider register, cache-bust)
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

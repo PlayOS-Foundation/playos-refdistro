@@ -24,12 +24,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=0e08f95d2a2340b2814bb978102f44b8a747cd15  # Sprint 101 result + Home B follow-up
+PLAYOS_SPEC_COMMIT=53919c84038b2a61b8c804fc035f6987ac7aa544  # S101 result + Downloads persistence
 PLAYOS_PLATFORM_API_COMMIT=b6e2ee77a5f000b4e82ed02db7dbfef38be7dde2  # S101 playos_account_register 0.5.0
 PLAYOS_RUNTIME_COMMIT=ea741255386a8481190b5f0175d519f669cee87b  # download pause/stop controls
 PLAYOS_INIT_COMMIT=c346cf9e555011b4805479100c73fc5a453b54a7  # S25 account supervision + SCM_RIGHTS bind
 PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
-PLAYOS_SHELL_COMMIT=0f923782bf14420c5ea015c009fbb5ba804ffb94  # S101 Account screen + registration wizard + Home B fix
+PLAYOS_SHELL_COMMIT=179e70e9236a72e5323e4e52a65962d52e8afca7  # S101 Account/registration + Home B + persisted Downloads
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_CLOUD_COMMIT=56cc4a81b6fb08e6a151f4efebbe03d516da5c3f  # S101 registration + S25 account service

@@ -119,6 +119,8 @@ REQUIRED_LIBS=(
     "EGL:libEGL.so.1*"
     "GLES:libGLESv2.so.2*"
     "GLVND desktop GL:libGL.so.1*"
+    "Mesa EGL vendor:libEGL_mesa.so.*"
+    "Mesa GLX:libGLX_mesa.so.*"
     "FreeType:libfreetype.so.6*"
     "libpng:libpng16.so.16*"
     "zstd:libzstd.so.1*"
@@ -142,6 +144,10 @@ verify_root() {
             fail "$label: missing $name (no $libdir/$pattern)"
         fi
     done
+
+    if ! compgen -G "$root/usr/share/glvnd/egl_vendor.d/*.json" > /dev/null; then
+        fail "$label: missing GLVND EGL vendor json (usr/share/glvnd/egl_vendor.d)"
+    fi
 
     local sdl
     sdl="$(compgen -G "$libdir/libSDL3.so.0*" | head -n 1 || true)"
@@ -168,14 +174,18 @@ verify_root() {
 if [[ -n "$TARGET_DIR" ]]; then
     [[ -d "$TARGET_DIR" ]] || fail "target directory not found: $TARGET_DIR"
     verify_root "target $TARGET_DIR" "$TARGET_DIR"
+    out_dir="$(cd "$TARGET_DIR/.." 2>/dev/null && pwd || true)"
+    [[ -n "$out_dir" ]] || out_dir="$(dirname "$TARGET_DIR")"
+    [[ -f "$out_dir/host/x86_64-buildroot-linux-musl/sysroot/usr/include/GL/gl.h" ]] \
+        || fail "target $TARGET_DIR: missing sysroot usr/include/GL/gl.h (desktop GL parity)"
 fi
 
 if [[ -n "$SQUASHFS" ]]; then
     [[ -f "$SQUASHFS" ]] || fail "squashfs image not found: $SQUASHFS"
     command -v unsquashfs > /dev/null 2>&1 || fail "unsquashfs not found (install squashfs-tools)"
     mkdir -p "$TMP/sq"
-    if ! unsquashfs -d "$TMP/sq/root" -no-progress "$SQUASHFS" usr/lib > /dev/null 2>&1; then
-        fail "squashfs $SQUASHFS: could not extract usr/lib"
+    if ! unsquashfs -d "$TMP/sq/root" -no-progress "$SQUASHFS" usr/lib usr/share/glvnd > /dev/null 2>&1; then
+        fail "squashfs $SQUASHFS: could not extract usr/lib + usr/share/glvnd"
     fi
     verify_root "squashfs $SQUASHFS" "$TMP/sq/root"
 fi

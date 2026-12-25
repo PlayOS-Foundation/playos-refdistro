@@ -2,11 +2,11 @@
 # playos-platform-api (libplayos) — Sprint 3
 ################################################################################
 
-PLAYOS_PLATFORM_API_VERSION = 0.6.0
+PLAYOS_PLATFORM_API_VERSION = 0.7.0
 PLAYOS_PLATFORM_API_SITE = $(BR2_EXTERNAL_PlayOS_PATH)/../src/playos-platform-api
 PLAYOS_PLATFORM_API_SITE_METHOD = local
 PLAYOS_PLATFORM_API_INSTALL_STAGING = YES
-PLAYOS_PLATFORM_API_DEPENDENCIES = alsa-lib
+PLAYOS_PLATFORM_API_DEPENDENCIES = alsa-lib libcurl
 
 PLAYOS_PLATFORM_API_CONF_OPTS = \
 	-DCMAKE_C_STANDARD=99 \

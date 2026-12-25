@@ -8,6 +8,7 @@
 #   core        musl toolchain, libplayos, system graphics/audio headers+link inputs+
 #               pkg-config, wayland-protocols XML, CMake/scripts scaffolding
 #   framework   optional raylib 6.0 under sdk/frameworks/raylib (device + desktop)
+#               and optional SDL3 3.4.20 closure under sdk/frameworks/sdl3
 #   desktop     host libplayos shim under sdk/desktop/install
 set -eu
 
@@ -152,6 +153,107 @@ esac
 # wayland-scanner.pc embeds a Buildroot host path; the host scanner is a prerequisite.
 rm -f "$SDK/pkgconfig/wayland-scanner.pc"
 
+# ── SDL3 framework (S105) ─────────────────────────────────────────────────────
+# Optional framework mirroring the raylib layout: SDL3 plus the PlayOS runtime
+# dependency closure exported as shared libraries, headers and SDK-relative
+# pkg-config files. The pcs are normalized like Core's gen_pc, plus literal
+# /usr paths (freetype2, libunibreak) and the stray leading libunibreak line.
+FRAMEWORK_SDL="$SDK/frameworks/sdl3"
+
+gen_fw_pc() {
+    name="$1"
+    src="$2"
+    dst="$FRAMEWORK_SDL/pkgconfig/$name.pc"
+    [ -f "$src" ] || fail "required SDL3 framework pkg-config source missing: $src"
+    sed \
+        -e '/^libunibreak:$/d' \
+        -e 's|^prefix=/usr$|prefix=${pcfiledir}/..|' \
+        -e 's|^exec_prefix=/usr$|exec_prefix=${prefix}|' \
+        -e 's|=/usr/|=${prefix}/|g' \
+        -e 's|-L/usr/lib|-L${libdir}|g' \
+        -e 's|-I/usr/include|-I${includedir}|g' \
+        -e '/^Requires\.private:/d' \
+        -e 's|\${pc_sysrootdir}||g' \
+        "$src" > "$dst"
+    grep -q '^prefix=${pcfiledir}/\.\.$' "$dst" \
+        || fail "$name.pc did not get a framework-relative prefix"
+    if grep -qE '(^|[^A-Za-z0-9_])/usr(/|$)' "$dst" \
+       || grep -Fq "$OUT" "$dst" \
+       || grep -qE '(^|[[:space:]])=?-[LI]/' "$dst"; then
+        fail "$name.pc still contains an absolute host/build path"
+    fi
+    PKG_CONFIG_LIBDIR="$SDK/pkgconfig" \
+        PKG_CONFIG_PATH="$FRAMEWORK_SDL/pkgconfig" \
+        PKG_CONFIG_SYSROOT_DIR= \
+        pkg-config --exists "$name" \
+        || fail "pkg-config cannot resolve generated framework $name.pc"
+}
+
+if [ -d "$SYS_INC/SDL3" ] && [ -f "$SYS_PCDIR/sdl3.pc" ]; then
+    mkdir -p "$FRAMEWORK_SDL/include" "$FRAMEWORK_SDL/lib" \
+             "$FRAMEWORK_SDL/pkgconfig" "$FRAMEWORK_SDL/licenses/cglm"
+    cp -a "$SYS_INC/SDL3" "$FRAMEWORK_SDL/include/"
+    cp -a "$SYS_INC/freetype2" "$FRAMEWORK_SDL/include/"
+    cp -a "$SYS_INC/libpng16" "$FRAMEWORK_SDL/include/"
+    for h in png.h pngconf.h pnglibconf.h; do
+        [ -e "$SYS_INC/$h" ] || fail "required SDL3 closure header missing: $SYS_INC/$h"
+        cp -a "$SYS_INC/$h" "$FRAMEWORK_SDL/include/"
+    done
+    cp -a "$SYS_INC/webp" "$FRAMEWORK_SDL/include/"
+    cp -a "$SYS_INC/opus" "$FRAMEWORK_SDL/include/"
+    cp -a "$SYS_INC/ogg" "$FRAMEWORK_SDL/include/"
+    for h in zlib.h zconf.h zstd.h zstd_errors.h linebreak.h graphemebreak.h \
+             wordbreak.h unibreakbase.h unibreakdef.h; do
+        [ -f "$SYS_INC/$h" ] || fail "required SDL3 closure header missing: $SYS_INC/$h"
+        cp -a "$SYS_INC/$h" "$FRAMEWORK_SDL/include/"
+    done
+    CGLM_SRC="$TOOLS/sdk/frameworks-src/cglm"
+    [ -d "$CGLM_SRC/include/cglm" ] \
+        || fail "committed cglm headers missing: $CGLM_SRC/include/cglm"
+    [ -f "$CGLM_SRC/LICENSE" ] || fail "committed cglm LICENSE missing: $CGLM_SRC/LICENSE"
+    cp -a "$CGLM_SRC/include/cglm" "$FRAMEWORK_SDL/include/"
+    cp "$CGLM_SRC/LICENSE" "$FRAMEWORK_SDL/licenses/cglm/LICENSE"
+
+    for lib in libSDL3.so libfreetype.so libpng16.so libwebp.so libsharpyuv.so \
+               libzstd.so libopus.so libopusfile.so libogg.so libunibreak.so \
+               libz.so; do
+        ls "$SYS_LIB/$lib"* >/dev/null 2>&1 \
+            || fail "required SDL3 framework library missing: $SYS_LIB/$lib*"
+        cp -a "$SYS_LIB/$lib"* "$FRAMEWORK_SDL/lib/"
+    done
+    [ -e "$FRAMEWORK_SDL/lib/libSDL3.so.0" ] \
+        || fail "libSDL3.so.0 missing from SDL3 framework after copy"
+
+    for pc in sdl3 freetype2 libpng16 libpng libwebp libsharpyuv libzstd \
+              opus opusfile ogg libunibreak zlib; do
+        gen_fw_pc "$pc" "$SYS_PCDIR/$pc.pc"
+    done
+
+    cat > "$FRAMEWORK_SDL/pkgconfig/cglm.pc" <<'EOF'
+prefix=${pcfiledir}/..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: cglm
+Description: Highly optimized graphics math library for C (header-only)
+Version: 0.9.7
+Cflags: -I${includedir}
+EOF
+    PKG_CONFIG_LIBDIR="$SDK/pkgconfig" \
+        PKG_CONFIG_PATH="$FRAMEWORK_SDL/pkgconfig" \
+        PKG_CONFIG_SYSROOT_DIR= \
+        pkg-config --exists cglm \
+        || fail "pkg-config cannot resolve generated framework cglm.pc"
+
+    if ls "$FRAMEWORK_SDL/lib/libSDL3.a" "$FRAMEWORK_SDL/lib"/*.la >/dev/null 2>&1; then
+        fail "static archives/libtool files must not be exported into the SDL3 framework"
+    fi
+    echo "==> SDL3 framework: $(ls "$FRAMEWORK_SDL/lib"/*.so.* 2>/dev/null | wc -l | tr -d ' ') shared libs, $(ls "$FRAMEWORK_SDL/pkgconfig" | wc -l | tr -d ' ') pkg-config files"
+else
+    fail "SDL3 framework source missing from sysroot (need $SYS_INC/SDL3 and $SYS_PCDIR/sdl3.pc)"
+fi
+
 # ── Device raylib framework (optional) ────────────────────────────────────────
 FRAMEWORK="$SDK/frameworks/raylib"
 if [ -f "$SYS_INC/raylib.h" ]; then
@@ -283,7 +385,10 @@ else
 fi
 
 echo "==> Core: $(ls "$SDK/include/playos" | wc -l | tr -d ' ') libplayos headers, $([ -f "$SDK/include/playos_perf.h" ] && echo 1 || echo 0) perf helper, $(ls "$SDK/lib" | wc -l | tr -d ' ') link inputs, $(ls "$SDK/pkgconfig" | wc -l | tr -d ' ') pkg-config files"
-echo "==> Frameworks: $([ -d "$FRAMEWORK" ] && echo raylib || echo none)"
+FW_LIST=""
+if [ -d "$FRAMEWORK" ]; then FW_LIST="raylib"; fi
+if [ -d "$FRAMEWORK_SDL" ]; then FW_LIST="${FW_LIST:+$FW_LIST, }sdl3"; fi
+echo "==> Frameworks: ${FW_LIST:-none}"
 echo "==> Desktop profile: $(ls "$DESKTOP/install/lib" 2>/dev/null | wc -l | tr -d ' ') libplayos file(s)"
 
 echo "==> SDK ready at $SDK"

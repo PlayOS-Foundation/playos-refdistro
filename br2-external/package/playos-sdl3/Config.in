@@ -1,0 +1,25 @@
+config BR2_PACKAGE_PLAYOS_SDL3
+	bool "playos-sdl3"
+	depends on !BR2_STATIC_LIBS
+	depends on BR2_USE_WCHAR
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_PACKAGE_WAYLAND
+	depends on BR2_PACKAGE_HAS_LIBEGL
+	depends on BR2_PACKAGE_HAS_LIBGLES
+	select BR2_PACKAGE_ALSA_LIB
+	select BR2_PACKAGE_LIBXKBCOMMON
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  SDL3 3.4.20 configured as the PlayOS SDL framework (Sprint 104):
+	  Wayland video, EGL-backed desktop GL (when a libgl provider is
+	  enabled) and GLES, ALSA audio, virtual-joystick driver enabled.
+	  SDL_HIDAPI stays on as the CMake gate for SDL_VIRTUAL_JOYSTICK;
+	  HIDAPI joystick drivers and libusb are disabled. X11/KMSDRM video,
+	  PulseAudio, PipeWire, JACK, sndio, OSS, DBus, libdecor and libudev
+	  are disabled.
+
+	  Installs libSDL3.so.0 + libSDL3.a to staging and the shared library
+	  to the target. Consumed by the SDK frameworks/sdl3 export (Sprint
+	  105) and by SDL game ports.
+
+	  https://www.libsdl.org/

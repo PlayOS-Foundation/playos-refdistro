@@ -67,8 +67,23 @@ BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y
 BR2_PACKAGE_MESA3D_GBM=y
+# Desktop OpenGL via EGL/GLVND for SDL3/gl33 (Sprint 104); X11 client
+# libraries only, never an Xorg server or Xwayland.
+BR2_PACKAGE_XORG7=y
+BR2_PACKAGE_LIBGLVND=y
+BR2_PACKAGE_MESA3D_OPENGL_GLX=y
 # Intel Vulkan (ANV) deferred per Sprint 13 — do NOT enable
 # BR2_PACKAGE_MESA3D_VULKAN_DRIVER_INTEL here.
+
+# ── Packages — SDL3 framework (Sprint 104) ───────────────────────
+BR2_PACKAGE_PLAYOS_SDL3=y
+BR2_PACKAGE_FREETYPE=y
+BR2_PACKAGE_LIBPNG=y
+BR2_PACKAGE_WEBP=y
+BR2_PACKAGE_ZSTD=y
+BR2_PACKAGE_OPUS=y
+BR2_PACKAGE_OPUSFILE=y
+BR2_PACKAGE_LIBUNIBREAK=y
 
 # ── Packages — PlayOS components ──────────────────────────────────
 BR2_PACKAGE_PLAYOS_INIT=y

@@ -100,6 +100,10 @@ jobs:
         run: |
           bash scripts/check-device-profile.sh --profile-id rog-ally --target output/ally-production/target --squashfs output/ally-production/images/rootfs.squashfs
 
+      - name: Verify SDL3 framework in image
+        run: |
+          bash scripts/check-sdl-framework.sh --target output/ally-production/target --squashfs output/ally-production/images/rootfs.squashfs
+
       - name: Report ccache stats
         if: always()
         run: |

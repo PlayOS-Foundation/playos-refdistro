@@ -83,6 +83,10 @@ jobs:
         run: |
           bash scripts/check-device-profile.sh --profile-id generic-desktop --target output/intel/target --squashfs output/intel/images/rootfs.squashfs
 
+      - name: Verify SDL3 framework in image
+        run: |
+          bash scripts/check-sdl-framework.sh --target output/intel/target --squashfs output/intel/images/rootfs.squashfs
+
       - name: Report ccache stats
         if: always()
         run: |

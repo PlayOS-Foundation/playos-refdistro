@@ -47,6 +47,7 @@
 #include "playos-runtime/trusted_control.h"
 #include "playos/playos.h"
 #include "playos/playos_input.h"
+#include "playos/playos_device.h"
 #include "osk.h"
 
 /* ── Raylib PlayOS backend accessors ─────────────────────────────────────
@@ -372,9 +373,10 @@ poll_volume_nodes(struct overlay_state *st, int *up, int *down)
                 break;
             if (ev.type != EV_KEY)
                 continue;
-            if (ev.code == KEY_VOLUMEUP && ev.value)
+            PlayOSDeviceInputAction act = playos_device_input_action(ev.code);
+            if (act == PLAYOS_DEVICE_ACTION_VOLUME_UP && ev.value)
                 (*up)++;
-            else if (ev.code == KEY_VOLUMEDOWN && ev.value)
+            else if (act == PLAYOS_DEVICE_ACTION_VOLUME_DOWN && ev.value)
                 (*down)++;
         }
     }
@@ -430,7 +432,9 @@ poll_input(int fd, int *a_pressed, int *b_pressed,
         if (ev.type != EV_KEY)
             continue;
 
-        if (ev.code == BTN_SOUTH) {
+        PlayOSDeviceInputAction act = playos_device_input_action(ev.code);
+
+        if (act == PLAYOS_DEVICE_ACTION_BUTTON_A) {
             if (ev.value == 1)
                 *a_pressed = 1;
             continue;
@@ -438,18 +442,28 @@ poll_input(int fd, int *a_pressed, int *b_pressed,
 
         if (ev.value != 1) /* press edge only */
             continue;
-        if (ev.code == BTN_EAST)
+        switch (act) {
+        case PLAYOS_DEVICE_ACTION_BUTTON_B:
             *b_pressed = 1;
-        else if (ev.code == BTN_DPAD_UP)
+            break;
+        case PLAYOS_DEVICE_ACTION_DPAD_UP:
             *vol_up_pressed = 1;
-        else if (ev.code == BTN_DPAD_DOWN)
+            break;
+        case PLAYOS_DEVICE_ACTION_DPAD_DOWN:
             *vol_down_pressed = 1;
-        else if (ev.code == BTN_DPAD_LEFT)
+            break;
+        case PLAYOS_DEVICE_ACTION_DPAD_LEFT:
             *dpad_left_pressed = 1;
-        else if (ev.code == BTN_DPAD_RIGHT)
+            break;
+        case PLAYOS_DEVICE_ACTION_DPAD_RIGHT:
             *dpad_right_pressed = 1;
-        else if (ev.code == BTN_SELECT)
+            break;
+        case PLAYOS_DEVICE_ACTION_SELECT:
             *select_pressed = 1;
+            break;
+        default:
+            break;
+        }
     }
     return 0;
 }
@@ -1073,6 +1087,9 @@ main(int argc, char *argv[])
         platform_playos_flush();
     }
 
+    fprintf(stderr, "overlay: device profile %s (schema %d) active\n",
+            playos_device_profile_id(),
+            playos_device_profile_schema_version());
     int evdev_fd = find_gamepad();
     if (evdev_fd < 0)
         fprintf(stderr, "overlay: no gamepad found — input disabled\n");

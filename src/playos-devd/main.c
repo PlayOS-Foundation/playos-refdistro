@@ -18,6 +18,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
+#include "playos/playos_device.h"
 #include <linux/input-event-codes.h>
 #include <linux/uinput.h>
 #include <math.h>
@@ -1414,11 +1415,71 @@ op_hello(client_t *c, int id, cJSON *args)
                            "config_set", "games", "games_launch", "games_terminate",
                            "slots", "slots_rollback", "input_attach",
                            "input_destroy", "input", "input_seq",
-                           "crashes", "perf", "profile", "screen_stream",
+                           "crashes", "perf", "profile", "device_profile", "screen_stream",
                            "time", "time_sync", "time_set", "wifi"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         cJSON_AddItemToArray(caps, cJSON_CreateString(names[i]));
     cJSON_AddItemToObject(r, "capabilities", caps);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static const char *const k_device_capabilities[] = {
+    "input.basic", "input.touch", "input.keyboard", "input.touchpad",
+    "input.mouse", "display.info", "display.brightness",
+    "display.panel_overdrive", "power.battery", "power.firmware_profile",
+    "power.suspend_s0i3", "power.battery_limit", "power.tdp",
+    "wireless.bluetooth", "system.overlay"
+};
+
+static void
+op_device_profile(client_t *c, int id)
+{
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON *caps = cJSON_CreateArray();
+    cJSON *mism = cJSON_CreateArray();
+    const char *profile_id = playos_device_profile_id();
+    int schema = playos_device_profile_schema_version();
+
+    cJSON_AddStringToObject(r, "id", profile_id);
+    cJSON_AddStringToObject(r, "name", playos_device_profile_name());
+    cJSON_AddNumberToObject(r, "schema_version", schema);
+    cJSON_AddStringToObject(r, "hash", playos_device_profile_hash());
+    cJSON_AddStringToObject(r, "profile_file",
+                            "/usr/share/playos/device-profile.json");
+    cJSON_AddBoolToObject(r, "valid", schema == 1);
+    cJSON_AddNumberToObject(r, "display_width", playos_device_display_width());
+    cJSON_AddNumberToObject(r, "display_height", playos_device_display_height());
+    cJSON_AddNumberToObject(r, "display_refresh_rate",
+                            playos_device_display_refresh_rate());
+
+    for (size_t i = 0; i < sizeof(k_device_capabilities) /
+                               sizeof(k_device_capabilities[0]); i++) {
+        const char *cid = k_device_capabilities[i];
+        int sup = playos_device_capability_supported(cid);
+        int prb = playos_device_capability_probed(cid);
+        int eff = playos_device_has_capability(cid);
+        cJSON *co = cJSON_CreateObject();
+        cJSON_AddStringToObject(co, "id", cid);
+        cJSON_AddBoolToObject(co, "supported", sup);
+        cJSON_AddBoolToObject(co, "probed", prb);
+        cJSON_AddBoolToObject(co, "effective", eff);
+        cJSON_AddItemToArray(caps, co);
+        if (prb && !sup) {
+            cJSON *m = cJSON_CreateObject();
+            cJSON_AddStringToObject(m, "id", cid);
+            cJSON_AddStringToObject(m, "kind", "probe_without_profile");
+            cJSON_AddItemToArray(mism, m);
+        } else if (sup && !prb) {
+            cJSON *m = cJSON_CreateObject();
+            cJSON_AddStringToObject(m, "id", cid);
+            cJSON_AddStringToObject(m, "kind", "profile_without_probe");
+            cJSON_AddItemToArray(mism, m);
+        }
+    }
+    cJSON_AddItemToObject(r, "capabilities", caps);
+    cJSON_AddItemToObject(r, "mismatches", mism);
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
 }
@@ -1432,7 +1493,7 @@ op_doctor(client_t *c, int id)
     char buf[8192], hash[65];
     int all_ok = 1;
 
-    struct { const char *name; int ok; char detail[256]; } items[10];
+    struct { const char *name; int ok; char detail[256]; } items[12];
     int n = 0;
 
     char ver[64] = "unknown", spec[64] = "unknown", shellv[64] = "unknown";
@@ -1549,6 +1610,19 @@ op_doctor(client_t *c, int id)
         snprintf(items[n].detail, sizeof(items[n].detail),
                  "%d store file(s), %d quarantined (.bad)%s",
                  present, bad, bad ? " — check store logs" : "");
+        n++;
+    }
+
+    {
+        const char *dpid = playos_device_profile_id();
+        int dschema = playos_device_profile_schema_version();
+        const char *dhash = playos_device_profile_hash();
+        items[n].name = "device_profile";
+        items[n].ok = (dschema == 1 && dhash[0] != '\0');
+        snprintf(items[n].detail, sizeof(items[n].detail),
+                 "id=%s schema=%d sha256=%.16s%s",
+                 dpid, dschema, dhash,
+                 items[n].ok ? "…" : " (generic fallback)");
         n++;
     }
 
@@ -5366,6 +5440,8 @@ process_line(client_t *c, char *line)
         send_error(c, id, "unauthorized", "hello required");
     } else if (strcmp(op, "doctor") == 0) {
         op_doctor(c, id);
+    } else if (strcmp(op, "device_profile") == 0) {
+        op_device_profile(c, id);
     } else if (strcmp(op, "status") == 0) {
         op_status(c, id);
     } else if (strncmp(op, "push_", 5) == 0) {

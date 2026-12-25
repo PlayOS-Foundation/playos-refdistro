@@ -32,7 +32,7 @@ PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash
 PLAYOS_SHELL_COMMIT=35f9c4943962f223a2aee626e9c9150c251b5b6f  # S102 shared store settings/downloads
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
-PLAYOS_CLOUD_COMMIT=b2c4adb86feaac22eb098f017e2d36d409b200d8  # S102 account atomic write
+PLAYOS_CLOUD_COMMIT=73e105de8d209ba346347aba880ac196e35c2e90  # S102 account atomic write + CI store checkout
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

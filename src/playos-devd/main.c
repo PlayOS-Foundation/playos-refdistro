@@ -1524,6 +1524,34 @@ op_doctor(client_t *c, int id)
         n++;
     }
 
+    /* Sprint 102: durable store quarantine visibility (never logs content). */
+    {
+        static const char *const stores[] = {
+            "/data/config/settings.json",
+            "/data/config/downloads.json",
+            "/data/config/profiles.json",
+            "/data/profiles/default/settings/settings.json",
+        };
+        int present = 0, bad = 0;
+        char p2[300];
+        for (size_t i = 0; i < sizeof(stores) / sizeof(stores[0]); i++) {
+            if (access(stores[i], R_OK) == 0)
+                present++;
+            snprintf(p2, sizeof(p2), "%s.bad", stores[i]);
+            if (access(p2, F_OK) == 0)
+                bad++;
+            snprintf(p2, sizeof(p2), "%s.bad.1", stores[i]);
+            if (access(p2, F_OK) == 0)
+                bad++;
+        }
+        items[n].name = "stores";
+        items[n].ok = (bad == 0);
+        snprintf(items[n].detail, sizeof(items[n].detail),
+                 "%d store file(s), %d quarantined (.bad)%s",
+                 present, bad, bad ? " — check store logs" : "");
+        n++;
+    }
+
     for (int i = 0; i < n; i++) {
         cJSON *chk = cJSON_CreateObject();
         cJSON_AddStringToObject(chk, "name", items[i].name);

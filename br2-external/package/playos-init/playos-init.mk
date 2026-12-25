@@ -14,7 +14,9 @@ PLAYOS_INIT_INSTALL_STAGING = NO
 PLAYOS_INIT_CONF_OPTS = \
 	-DCMAKE_C_STANDARD=99 \
 	-DCMAKE_C_STANDARD_REQUIRED=ON \
-	-DCMAKE_C_EXTENSIONS=OFF
+	-DCMAKE_C_EXTENSIONS=OFF \
+	-DPLAYOS_STORE_DIR=$(TOPDIR)/../src/playos-runtime/src \
+	-DPLAYOS_STORE_INCLUDE_DIR=$(TOPDIR)/../src/playos-runtime/include
 
 # Install the binary as /init (PID 1 expects it there)
 define PLAYOS_INIT_INSTALL_INIT

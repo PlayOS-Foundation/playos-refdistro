@@ -12,6 +12,8 @@ PLAYOS_ACCOUNT_CONF_OPTS = \
 	-DCMAKE_C_STANDARD=99 \
 	-DCMAKE_BUILD_TYPE=Release \
 	-DPLAYOS_IPC_DIR=$(TOPDIR)/../src/playos-init/ipc \
+	-DPLAYOS_STORE_DIR=$(TOPDIR)/../src/playos-runtime/src \
+	-DPLAYOS_STORE_INCLUDE_DIR=$(TOPDIR)/../src/playos-runtime/include \
 	-DPLAYOS_ACCOUNT_BUILD_TESTS=OFF
 
 $(eval $(cmake-package))

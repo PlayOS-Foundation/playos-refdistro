@@ -328,6 +328,68 @@ if ls "$TOOLCHAIN_SRC/bin/$PREFIX"-* >/dev/null 2>&1; then
     cp -a "$TOOLCHAIN_SRC/bin/$PREFIX"-* "$SDK/toolchain/bin/"
 fi
 
+# ── playos_sdl bridge (S106) ─────────────────────────────────────────────────
+# Static optional framework glue built after the toolchain + SDL3 framework
+# exist: libplayos input -> SDL virtual gamepad, lifecycle/SIGTERM, hints and
+# per-profile storage env. Source is committed under frameworks-src/.
+BRIDGE_SRC="$TOOLS/sdk/frameworks-src/playos-sdl"
+if [ -d "$BRIDGE_SRC/src" ] && [ -d "$FRAMEWORK_SDL" ]; then
+    BRIDGE_CC="$SDK/toolchain/bin/$PREFIX-gcc"
+    BRIDGE_AR="$SDK/toolchain/bin/$PREFIX-ar"
+    [ -x "$BRIDGE_CC" ] || fail "SDK toolchain compiler missing: $BRIDGE_CC"
+    [ -x "$BRIDGE_AR" ] || fail "SDK toolchain ar missing: $BRIDGE_AR"
+    mkdir -p "$FRAMEWORK_SDL/include/playos_sdl"
+    cp "$BRIDGE_SRC/include/playos_sdl/playos_sdl.h" \
+       "$FRAMEWORK_SDL/include/playos_sdl/playos_sdl.h"
+
+    BRIDGE_OBJ="$SDK/frameworks/.playos_sdl.o"
+    BRIDGE_LOGIC_OBJ="$SDK/frameworks/.playos_sdl_logic.o"
+    rm -f "$BRIDGE_OBJ" "$BRIDGE_LOGIC_OBJ" "$FRAMEWORK_SDL/lib/libplayos_sdl.a"
+    "$BRIDGE_CC" -fPIC -std=c99 -Wall -Wextra -Werror \
+        -I"$SDK/include" -I"$FRAMEWORK_SDL/include" -I"$BRIDGE_SRC/src" \
+        -c "$BRIDGE_SRC/src/playos_sdl.c" -o "$BRIDGE_OBJ"
+    "$BRIDGE_CC" -fPIC -std=c99 -Wall -Wextra -Werror \
+        -I"$BRIDGE_SRC/src" \
+        -c "$BRIDGE_SRC/src/playos_sdl_logic.c" -o "$BRIDGE_LOGIC_OBJ"
+    "$BRIDGE_AR" rcsD "$FRAMEWORK_SDL/lib/libplayos_sdl.a" \
+        "$BRIDGE_OBJ" "$BRIDGE_LOGIC_OBJ"
+    rm -f "$BRIDGE_OBJ" "$BRIDGE_LOGIC_OBJ"
+
+    cat > "$FRAMEWORK_SDL/pkgconfig/playos-sdl.pc" <<'EOF'
+prefix=${pcfiledir}/..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: playos-sdl
+Description: PlayOS SDL3 bridge (virtual gamepad, lifecycle, hints/storage)
+Version: 0.1.0
+Requires: sdl3 playos
+Libs: -L${libdir} -lplayos_sdl
+Cflags: -I${includedir}
+EOF
+    if grep -qE '(^|[^A-Za-z0-9_])/usr(/|$)' "$FRAMEWORK_SDL/pkgconfig/playos-sdl.pc" \
+       || grep -Fq "$OUT" "$FRAMEWORK_SDL/pkgconfig/playos-sdl.pc"; then
+        fail "playos-sdl.pc still contains an absolute host/build path"
+    fi
+    PKG_CONFIG_LIBDIR="$SDK/pkgconfig" \
+        PKG_CONFIG_PATH="$FRAMEWORK_SDL/pkgconfig" \
+        PKG_CONFIG_SYSROOT_DIR= \
+        pkg-config --exists playos-sdl \
+        || fail "pkg-config cannot resolve generated playos-sdl.pc"
+    PLAYOS_SDL_LIBS=$(PKG_CONFIG_LIBDIR="$SDK/pkgconfig" \
+        PKG_CONFIG_PATH="$FRAMEWORK_SDL/pkgconfig" \
+        PKG_CONFIG_SYSROOT_DIR= \
+        pkg-config --libs playos-sdl)
+    case "$PLAYOS_SDL_LIBS" in
+        *"-lplayos_sdl"*"-lSDL3"*"-lplayos"*) ;;
+        *) fail "playos-sdl.pc link order is not -lplayos_sdl -lSDL3 -lplayos: $PLAYOS_SDL_LIBS" ;;
+    esac
+    echo "==> playos_sdl bridge: $(ls -l "$FRAMEWORK_SDL/lib/libplayos_sdl.a" | awk '{print $5}') bytes static archive"
+else
+    fail "playos_sdl bridge source missing ($BRIDGE_SRC) or SDL3 framework not exported"
+fi
+
 # ── Desktop profile (host) ────────────────────────────────────────────────────
 # Built here rather than left to the developer:
 #   * libplayos with PLAYOS_BACKEND=stub, the host shim (desktop/install).

@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=c8326258d1457eb01fee33b6797ef54cfdaac317  # S87-S89/S96/S103-S108 spec close-out (Lane O complete)
+PLAYOS_SPEC_COMMIT=979798c1c37169de074902e004208ac7b53a6923  # S87-S89/S96/S103-S108 spec close-out (Lane O complete)
 PLAYOS_PLATFORM_API_COMMIT=66ff051394f82a6ca9e3a2425c93adfba69a3d3d  # S88 device API + S89 reserved action mapping; 0.6.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
 PLAYOS_INIT_COMMIT=3758054fa5e2cc819dcadc1111bcb888f341adad  # S88 device profile status + S96 platform_profile writer

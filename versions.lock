@@ -25,11 +25,11 @@ LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
 PLAYOS_SPEC_COMMIT=4dbcc7d699a8ded0f8e382a70527159e3866351a  # S87/S88 device profiles + S96 Ally WMI results
-PLAYOS_PLATFORM_API_COMMIT=a55670bd322a3dfa08b0519a3218b5d6379bce9e  # S88 device API + S96 platform_profile read; 0.6.0
+PLAYOS_PLATFORM_API_COMMIT=66ff051394f82a6ca9e3a2425c93adfba69a3d3d  # S88 device API + S89 reserved action mapping; 0.6.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
 PLAYOS_INIT_COMMIT=3758054fa5e2cc819dcadc1111bcb888f341adad  # S88 device profile status + S96 platform_profile writer
-PLAYOS_COMPOSITOR_COMMIT=e8b9b65fcbdd1ac6a31ec1aba8c69db8124975b8  # boot splash as first frame
-PLAYOS_SHELL_COMMIT=35f9c4943962f223a2aee626e9c9150c251b5b6f  # S102 shared store settings/downloads
+PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
+PLAYOS_SHELL_COMMIT=ef187721840473596a9469185f8402457e46bf30  # S89 profile reserved/volume mapping + S101/S102
 PLAYOS_SAMPLES_COMMIT=22bcee2888791bf265efacd32a2ac04aad041cb1  # S64 optional PERF telemetry in benchmark samples
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=0e592217ffcb24ad21046246126606962493a797  # S86 profiles + S96 Ally sysfs contract

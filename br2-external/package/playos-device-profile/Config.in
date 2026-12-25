@@ -1,0 +1,10 @@
+config BR2_PACKAGE_PLAYOS_DEVICE_PROFILE
+	bool "playos-device-profile"
+	help
+	  Exports the selected PlayOS device profile (Sprint 87) from
+	  playos-reference-devices into a normalized read-only runtime
+	  artifact at /usr/share/playos/device-profile.json.
+
+	  The profile id is selected per target with BR2_PLAYOS_DEVICE_PROFILE.
+	  Validation and export happen at build time and fail the build on
+	  an invalid, missing or mismatched profile.

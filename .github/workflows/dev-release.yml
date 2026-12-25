@@ -109,6 +109,10 @@ jobs:
           export PLAYOS_RELEASE_VERSION="${PLAYOS_RELEASE_VERSION#dev-}"
           make ally-dev-usb-image
 
+      - name: Verify device profile in image
+        run: |
+          bash scripts/check-device-profile.sh --profile-id rog-ally --target output/ally/target --squashfs output/ally/images/rootfs.squashfs
+
       - name: Report ccache stats
         if: always()
         run: |
@@ -281,6 +285,10 @@ jobs:
         run: |
           make intel-dev-usb-image
 
+      - name: Verify device profile in image
+        run: |
+          bash scripts/check-device-profile.sh --profile-id generic-desktop --target output/intel/target --squashfs output/intel/images/rootfs.squashfs
+
       - name: Report ccache stats
         if: always()
         run: |
@@ -395,6 +403,10 @@ jobs:
       - name: Build Ally prod USB image
         run: |
           make ally-prod-usb-image
+
+      - name: Verify device profile in image
+        run: |
+          bash scripts/check-device-profile.sh --profile-id rog-ally --target output/ally-production/target --squashfs output/ally-production/images/rootfs.squashfs
 
       - name: Report ccache stats
         if: always()

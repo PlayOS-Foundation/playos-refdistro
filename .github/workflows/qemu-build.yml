@@ -79,6 +79,10 @@ jobs:
         run: |
           make qemu-build
 
+      - name: Verify device profile in image
+        run: |
+          bash scripts/check-device-profile.sh --profile-id generic-desktop --target output/qemu/target --cpio output/qemu/images/rootfs.cpio
+
       - name: Report ccache stats
         if: always()
         run: |

@@ -30,6 +30,7 @@ REQUIRED=(
     PLAYOS_COMPOSITOR_COMMIT
     PLAYOS_SHELL_COMMIT
     PLAYOS_SAMPLES_COMMIT
+    PLAYOS_REFERENCE_DEVICES_COMMIT
     RAYLIB_COMMIT
 )
 
@@ -67,5 +68,54 @@ for defconfig in \
         exit 1
     fi
 done
+
+# Cross-check the reference-devices pin format (full lowercase SHA).
+REF_DEV_COMMIT="$(get_pin PLAYOS_REFERENCE_DEVICES_COMMIT)"
+if [[ ! "$REF_DEV_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "ERROR: PLAYOS_REFERENCE_DEVICES_COMMIT must be a full 40-char commit SHA (got: $REF_DEV_COMMIT)" >&2
+    exit 1
+fi
+
+# Cross-check device profile selection per defconfig (Sprint 87). Every target
+# must explicitly enable the package and select one known profile matching the
+# intentional mapping; an accidental empty/default selection fails the build.
+check_device_profile() {
+    local defconfig="$1" expected="$2" name selected
+    name="$(basename "$defconfig")"
+    if [[ ! -f "$defconfig" ]]; then
+        echo "ERROR: missing defconfig $name" >&2
+        exit 1
+    fi
+    if ! grep -qE '^BR2_PACKAGE_PLAYOS_DEVICE_PROFILE=y$' "$defconfig"; then
+        echo "ERROR: $name does not enable BR2_PACKAGE_PLAYOS_DEVICE_PROFILE=y" >&2
+        exit 1
+    fi
+    selected="$(sed -n 's/^BR2_PLAYOS_DEVICE_PROFILE="\(.*\)"$/\1/p' "$defconfig" | head -1)"
+    if [[ -z "$selected" ]]; then
+        echo "ERROR: $name has no BR2_PLAYOS_DEVICE_PROFILE selection" >&2
+        exit 1
+    fi
+    case "$selected" in
+        rog-ally|generic-desktop|asus-ultrabook) ;;
+        *)
+            echo "ERROR: $name selects unknown device profile '$selected'" >&2
+            exit 1
+            ;;
+    esac
+    if [[ "$selected" != "$expected" ]]; then
+        echo "ERROR: $name selects device profile '$selected', expected '$expected'" >&2
+        exit 1
+    fi
+    if [[ -d "$REPO_ROOT/src/playos-reference-devices" && ! -f "$REPO_ROOT/src/playos-reference-devices/$selected/device-profile.toml" ]]; then
+        echo "ERROR: $name selects profile '$selected' but src/playos-reference-devices/$selected/device-profile.toml is missing" >&2
+        exit 1
+    fi
+}
+
+check_device_profile "$REPO_ROOT/br2-external/configs/playos_ally_defconfig" "rog-ally"
+check_device_profile "$REPO_ROOT/br2-external/configs/playos_ally_production_defconfig" "rog-ally"
+check_device_profile "$REPO_ROOT/br2-external/configs/playos_qemu_x86_64_defconfig" "generic-desktop"
+check_device_profile "$REPO_ROOT/br2-external/configs/playos_emulator_defconfig" "generic-desktop"
+check_device_profile "$REPO_ROOT/br2-external/configs/playos_intel_pc_defconfig" "generic-desktop"
 
 echo "OK: all required version pins are set and consistent."

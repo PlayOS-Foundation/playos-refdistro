@@ -106,6 +106,11 @@ BR2_PACKAGE_PLAYOS_INSTALLER=y
 BR2_PACKAGE_PLAYOS_RECOVERY=y
 BR2_PACKAGE_PLAYOS_SAMPLES=y
 
+# Device profile artifact (Sprint 87): selected profile is validated at
+# build time and installed at /usr/share/playos/device-profile.json.
+BR2_PACKAGE_PLAYOS_DEVICE_PROFILE=y
+BR2_PLAYOS_DEVICE_PROFILE="rog-ally"
+
 # ── Packages — Installer tools (S13.7 runtime install) ─────────────
 # libfdisk (GPT write), blockdev/mkfs/fdisk (partition sync + filesystems),
 # and efibootmgr (best-effort NVRAM boot entry). e2fsprogs supplies mkfs.ext2/4.

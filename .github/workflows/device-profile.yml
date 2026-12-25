@@ -1,0 +1,67 @@
+name: Device Profile Export Check
+
+# Fast host check for Sprint 87: pins, defconfig-to-profile mapping, exporter
+# validation against the v1 schema and deterministic JSON/hash export. Image
+# workflows additionally assert the profile inside the built target/squashfs/cpio.
+
+on:
+  push:
+    paths:
+      - 'versions.lock'
+      - 'scripts/export-device-profile.py'
+      - 'scripts/test-device-profile.sh'
+      - 'scripts/check-device-profile.sh'
+      - 'scripts/verify-versions.sh'
+      - 'br2-external/**'
+      - '.github/workflows/device-profile.yml'
+  pull_request:
+    paths:
+      - 'versions.lock'
+      - 'scripts/export-device-profile.py'
+      - 'scripts/test-device-profile.sh'
+      - 'scripts/check-device-profile.sh'
+      - 'scripts/verify-versions.sh'
+      - 'br2-external/**'
+      - '.github/workflows/device-profile.yml'
+  workflow_dispatch:
+
+jobs:
+  device-profile:
+    name: Device profile export tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify version pins and defconfig mapping
+        run: |
+          bash scripts/verify-versions.sh versions.lock
+
+      - name: Fetch pinned reference-devices source
+        run: |
+          set -euo pipefail
+          SHA="$(sed -n 's/^PLAYOS_REFERENCE_DEVICES_COMMIT=\([0-9a-f]\{40\}\).*/\1/p' versions.lock)"
+          test -n "$SHA"
+          rm -rf src/playos-reference-devices
+          git init -q src/playos-reference-devices
+          git -C src/playos-reference-devices remote add origin https://github.com/PlayOS-Foundation/playos-reference-devices.git
+          git -C src/playos-reference-devices fetch --depth 1 origin "$SHA"
+          git -C src/playos-reference-devices checkout -q FETCH_HEAD
+          echo "fetched playos-reference-devices $SHA"
+
+      - name: Fetch pinned spec schema
+        run: |
+          set -euo pipefail
+          SHA="$(sed -n 's/^PLAYOS_SPEC_COMMIT=\([0-9a-f]\{40\}\).*/\1/p' versions.lock)"
+          test -n "$SHA"
+          SPEC_DIR="${RUNNER_TEMP}/playos-spec"
+          rm -rf "$SPEC_DIR"
+          git init -q "$SPEC_DIR"
+          git -C "$SPEC_DIR" remote add origin https://github.com/PlayOS-Foundation/playos-spec.git
+          git -C "$SPEC_DIR" fetch --depth 1 origin "$SHA"
+          git -C "$SPEC_DIR" checkout -q FETCH_HEAD
+          echo "PLAYOS_DEVICE_PROFILE_SCHEMA=$SPEC_DIR/schemas/device-profile-v1.json" >> "$GITHUB_ENV"
+
+      - name: Run device-profile exporter tests
+        run: |
+          bash scripts/test-device-profile.sh

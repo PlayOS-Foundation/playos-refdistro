@@ -27,7 +27,10 @@ src/
 scripts/
 ├── gen-ally-usb-image.sh       ← ROG Ally live+installer USB image assembly (S13.7)
 ├── gen-intel-usb-image.sh      ← Intel live+installer USB image assembly (S13.7)
-└── qemu-update-check.sh        ← Sprint 23.3 fetch helper harness (host + rootfs)
+├── qemu-update-check.sh        ← Sprint 23.3 fetch helper harness (host + rootfs)
+├── export-device-profile.py    ← Sprint 87 device-profile validator/exporter (stdlib only)
+├── check-device-profile.sh     ← Sprint 87 image artifact assertion (target/squashfs/cpio)
+└── test-device-profile.sh      ← Sprint 87 exporter/defconfig mapping host tests
 br2-external/
 ├── external.desc               ← br2-external name and description
 ├── Config.in                   ← Top-level Kconfig menu
@@ -88,6 +91,7 @@ IPC C sources (`ipc_client.c`, `ipc_server.c`, `lifecycle_fd.c`) live in the **p
 
 ```sh
 make setup          # Clone Buildroot, apply br2-external, check deps
+make device-profile-test  # Host tests: device-profile exporter + defconfig mapping (Sprint 87)
 make qemu-config    # Open menuconfig for QEMU target
 make qemu-build     # Full image build for QEMU (slow first time, ~40 min)
 make qemu-run       # Boot image in QEMU/OVMF
@@ -124,9 +128,25 @@ PLAYOS_INIT_COMMIT=        <sha>                     # from playos-init main
 PLAYOS_COMPOSITOR_COMMIT=  <sha>                     # from playos-compositor main
 PLAYOS_SHELL_COMMIT=       <sha>                     # from playos-shell main
 PLAYOS_SAMPLES_COMMIT=     <sha>                     # from playos-samples main
+PLAYOS_REFERENCE_DEVICES_COMMIT=<sha>                # from playos-reference-devices main
+PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 ```
 
 All SHAs must be filled before tagging a release. CI will fail on empty values.
+
+### Device profile artifact (Sprint 87)
+
+Every target selects one device profile in its defconfig (`BR2_PLAYOS_DEVICE_PROFILE`) and
+enables `BR2_PACKAGE_PLAYOS_DEVICE_PROFILE=y`. The package validates the selected TOML from
+`src/playos-reference-devices` and installs normalized JSON plus a SHA-256 sidecar:
+
+- `Ally dev` / `Ally production` → `rog-ally`
+- `QEMU` / `emulator` / `Intel PC` → `generic-desktop`
+
+`scripts/verify-versions.sh` fails if a defconfig has no/unknown/mismapped profile. Verify a
+built image with `bash scripts/check-device-profile.sh --profile-id <id> --target
+output/<target>/target [--squashfs FILE] [--cpio FILE]`. Image workflows run this check
+automatically; `make device-profile-test` covers the exporter and fixtures without Buildroot.
 
 ## Partition Layout (do not change without ADR)
 

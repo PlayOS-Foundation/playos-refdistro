@@ -8,6 +8,17 @@ config BR2_TARGET_PLAYOS_CHANNEL
 
 	  Set to "prod" in the production defconfigs; everything else keeps "dev".
 
+config BR2_PLAYOS_DEVICE_PROFILE
+	string "PlayOS device profile id"
+	default ""
+	help
+	  Device profile exported at build time from playos-reference-devices
+	  and installed at /usr/share/playos/device-profile.json (Sprint 87).
+
+	  Set explicitly in every target defconfig: Ally dev/production use
+	  "rog-ally"; QEMU, emulator and Intel PC use "generic-desktop". An
+	  empty or unknown id fails the playos-device-profile package build.
+
 menu "PlayOS packages"
     source "$BR2_EXTERNAL_PlayOS_PATH/package/playos-init/Config.in"
     source "$BR2_EXTERNAL_PlayOS_PATH/package/playos-platform-api/Config.in"
@@ -26,4 +37,5 @@ menu "PlayOS packages"
     source "$BR2_EXTERNAL_PlayOS_PATH/package/playos-installer/Config.in"
     source "$BR2_EXTERNAL_PlayOS_PATH/package/playos-recovery/Config.in"
     source "$BR2_EXTERNAL_PlayOS_PATH/package/playos-samples/Config.in"
+    source "$BR2_EXTERNAL_PlayOS_PATH/package/playos-device-profile/Config.in"
 endmenu

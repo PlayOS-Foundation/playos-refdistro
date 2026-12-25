@@ -40,6 +40,7 @@ See [`playos-spec/build-guide.md`](https://github.com/PlayOS-Foundation/playos-s
 |---|---|
 | `make setup` | Verify pins, clone Buildroot + component repos, apply `br2-external` |
 | `make verify-pins` | Check all `versions.lock` pins are set |
+| `make device-profile-test` | Host tests for the device-profile exporter and defconfig selection mapping (Sprint 87) |
 | `make qemu-config` | Open menuconfig for the QEMU target |
 | `make qemu-build` | Full image build for QEMU |
 | `make qemu-run` | Boot the image in QEMU/OVMF |
@@ -105,3 +106,8 @@ Validate the pins with:
 ```bash
 make verify-pins   # runs scripts/verify-versions.sh
 ```
+
+Device profile selection (Sprint 87) is checked by the same script: every defconfig must
+select its intended profile (`rog-ally` for Ally dev/production, `generic-desktop` for
+QEMU/emulator/Intel), exported at build time to `/usr/share/playos/device-profile.json` plus
+a SHA-256 sidecar. Run `make device-profile-test` for the exporter/fixture host tests.

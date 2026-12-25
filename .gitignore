@@ -21,6 +21,7 @@ src/playos-platform-api
 src/playos-runtime
 src/playos-samples
 src/playos-shell
+src/playos-reference-devices
 
 # Generated Wayland protocol files
 gen/

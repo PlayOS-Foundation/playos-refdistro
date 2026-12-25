@@ -72,6 +72,11 @@ BR2_PACKAGE_PLAYOS_OVERLAY=y
 # selected or Buildroot rejects the dependency chain (found by CI, S23.2).
 BR2_PACKAGE_PLAYOS_LVGL=y
 
+# Device profile artifact (Sprint 87): selected profile is validated at
+# build time and installed at /usr/share/playos/device-profile.json.
+BR2_PACKAGE_PLAYOS_DEVICE_PROFILE=y
+BR2_PLAYOS_DEVICE_PROFILE="generic-desktop"
+
 # ── Time zone database (Sprint 49, ADR-0019) ─────────────────────────────
 # The shell renders local time from an IANA zone id; without this the clock
 # silently falls back to UTC. "default" compiles every common zone (~2.1 MB).

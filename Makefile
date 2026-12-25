@@ -48,7 +48,8 @@ SCRIPTS_DIR := $(CURDIR)/scripts
 # the morning through three image builds (S48).
 PLAYOS_LOCAL_PACKAGES := playos-init playos-runtime playos-compositor playos-shell \
 	playos-platform-api playos-raylib playos-raylib-gl43 playos-overlay playos-installer playos-samples \
-	playos-devd playos-net playos-recovery playos-lvgl playos-boot playos-account
+	playos-devd playos-net playos-recovery playos-lvgl playos-boot playos-account \
+	playos-device-profile
 
 # Source shared logging (if present)
 -include $(SCRIPTS_DIR)/lib/playos_log.mk
@@ -65,6 +66,9 @@ PLAYOS_PLATFORM_API_COMMIT := $(shell grep -s '^PLAYOS_PLATFORM_API_COMMIT=' $(V
 PLAYOS_SHELL_COMMIT := $(shell grep -s '^PLAYOS_SHELL_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
 PLAYOS_SAMPLES_COMMIT := $(shell grep -s '^PLAYOS_SAMPLES_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
 PLAYOS_CLOUD_COMMIT := $(shell grep -s '^PLAYOS_CLOUD_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
+PLAYOS_REFERENCE_DEVICES_COMMIT := $(shell grep -s '^PLAYOS_REFERENCE_DEVICES_COMMIT=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
+PLAYOS_REFERENCE_DEVICES_SOURCE := $(shell grep -s '^PLAYOS_REFERENCE_DEVICES_SOURCE=' $(VERSIONS_LOCK) 2>/dev/null | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | xargs)
+PLAYOS_REFERENCE_DEVICES_SOURCE := $(if $(PLAYOS_REFERENCE_DEVICES_SOURCE),$(PLAYOS_REFERENCE_DEVICES_SOURCE),https://github.com/PlayOS-Foundation/playos-reference-devices)
 
 # ── Default target ───────────────────────────────────────────────────────
 .DEFAULT_GOAL := help
@@ -80,6 +84,10 @@ help: ## Show this help
 .PHONY: verify-pins
 verify-pins: ## Verify versions.lock pins are all set
 	@bash "$(SCRIPTS_DIR)/verify-versions.sh" "$(VERSIONS_LOCK)"
+
+.PHONY: device-profile-test
+device-profile-test: ## Run device-profile exporter/defconfig host tests (Sprint 87)
+	@bash "$(SCRIPTS_DIR)/test-device-profile.sh"
 
 .PHONY: setup
 setup: verify-pins ## Clone Buildroot, apply br2-external, check dependencies
@@ -164,6 +172,15 @@ setup: verify-pins ## Clone Buildroot, apply br2-external, check dependencies
 		echo "  -> playos-samples: checkout $(PLAYOS_SAMPLES_COMMIT)..."; \
 		git -C "$(CURDIR)/src/playos-samples" fetch origin && \
 		git -C "$(CURDIR)/src/playos-samples" checkout "$(PLAYOS_SAMPLES_COMMIT)"; \
+	fi
+	@if [ ! -d "$(CURDIR)/src/playos-reference-devices" ]; then \
+		echo "  -> playos-reference-devices..."; \
+		git clone "$(PLAYOS_REFERENCE_DEVICES_SOURCE)" "$(CURDIR)/src/playos-reference-devices"; \
+	fi
+	@if [ -n "$(PLAYOS_REFERENCE_DEVICES_COMMIT)" ] && [ -d "$(CURDIR)/src/playos-reference-devices/.git" ] && [ ! -L "$(CURDIR)/src/playos-reference-devices" ]; then \
+		echo "  -> playos-reference-devices: checkout $(PLAYOS_REFERENCE_DEVICES_COMMIT)..."; \
+		git -C "$(CURDIR)/src/playos-reference-devices" fetch origin && \
+		git -C "$(CURDIR)/src/playos-reference-devices" checkout "$(PLAYOS_REFERENCE_DEVICES_COMMIT)"; \
 	fi
 	@echo "==> Applying br2-external..."
 	@$(MAKE) -C "$(BUILDROOT_DIR)" BR2_EXTERNAL="$(BR2_EXTERNAL)" help > /dev/null 2>&1 || \

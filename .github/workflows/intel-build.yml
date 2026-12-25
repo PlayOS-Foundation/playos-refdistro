@@ -79,6 +79,10 @@ jobs:
         run: |
           make intel-build
 
+      - name: Verify device profile in image
+        run: |
+          bash scripts/check-device-profile.sh --profile-id generic-desktop --target output/intel/target --squashfs output/intel/images/rootfs.squashfs
+
       - name: Report ccache stats
         if: always()
         run: |

@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=b2875fb60a772ea5c6bd9d7fc2aaae3686112b47  # S86 device profile contract + S102 result
+PLAYOS_SPEC_COMMIT=49c2118442e0660235cb0d6ce17d392d50637b46  # S87 device-profile build artifact + result
 PLAYOS_PLATFORM_API_COMMIT=b6e2ee77a5f000b4e82ed02db7dbfef38be7dde2  # S101 playos_account_register 0.5.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
 PLAYOS_INIT_COMMIT=b58997f6b9e3957f0cd4c2c2348cb3b3e02a5df1  # S102 shared store profiles.json

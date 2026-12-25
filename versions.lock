@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=53919c84038b2a61b8c804fc035f6987ac7aa544  # S101 result + Downloads persistence
+PLAYOS_SPEC_COMMIT=09cbb2737074f8af700e67a704a91ee543965184  # Sprint 102 shared durable store spec
 PLAYOS_PLATFORM_API_COMMIT=b6e2ee77a5f000b4e82ed02db7dbfef38be7dde2  # S101 playos_account_register 0.5.0
 PLAYOS_RUNTIME_COMMIT=ea741255386a8481190b5f0175d519f669cee87b  # download pause/stop controls
 PLAYOS_INIT_COMMIT=c346cf9e555011b4805479100c73fc5a453b54a7  # S25 account supervision + SCM_RIGHTS bind

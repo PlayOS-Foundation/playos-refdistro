@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=cf7ac1d805417db1422860d95fd8c4b334c7868c  # S92 SDK bundle + S93 .gpk packaging/store tooling + S91/S90
+PLAYOS_SPEC_COMMIT=ea1b04d9c14d95431663739913c0d9fb929146ab  # S94 device deploy protocol + S92 SDK bundle + S93 .gpk + S91/S90
 PLAYOS_PLATFORM_API_COMMIT=58e64e38d25b578f4519c7473685399d68d9694b  # S112 cloud API + S97/S98 + S99 wireless.bluetooth hci probe; 0.7.0
 PLAYOS_RUNTIME_COMMIT=38561ee209d6c3517ce494122e79db3499716302  # S102 store + S98/S114 wrappers + S99 BT wrappers
 PLAYOS_INIT_COMMIT=0947e44cfa2a811f3ae77e8a15e654f09291c801  # S97/S98 + S114 dev/network recovery + S99 private dbus/BlueZ/BT relay
@@ -35,7 +35,7 @@ PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=e11c50a99a24a50be0719d957e75f72462850455  # S112 daemon cloud base_url + trusted ServiceTicket
-PLAYOS_TOOLS_COMMIT=c8373b09845702accd5d3293ceae5ad108582f1a  # S92 SDK bundle manifest/CLI + S91/S93
+PLAYOS_TOOLS_COMMIT=05cd3c05eb6437d07e95ef06cba9d6a6c551da07  # S94 deploy/run/log + games deploy + S92/S93/S91
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

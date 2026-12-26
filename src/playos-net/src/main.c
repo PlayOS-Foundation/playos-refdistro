@@ -265,6 +265,14 @@ auto_connect_step(net_state *st)
     } else {
         st->auto_attempt_ms = 0;
         net_log("WARN", "auto-connect to '%s' failed (%s)", ssid, reason);
+        /* S114: the radio's wpa_supplicant may have been restarted under us
+         * (network stack restart). Drop the stale control handle so
+         * ensure_wpa() reconnects to the new socket instead of failing
+         * forever with no_wpa. */
+        if (strcmp(reason, "no_wpa") == 0 && st->wpa) {
+            wpa_close(st->wpa);
+            st->wpa = NULL;
+        }
     }
 
     st->auto_next_ms = now + AUTO_RETRY_MS;
@@ -615,8 +623,14 @@ int main(int argc, char **argv)
         /* S48: keep trying the saved network until the radio is ready. */
         auto_connect_step(&st);
 
-        /* wpa_supplicant events → async state changes. */
-        if (wfd >= 0 && pfd[1].revents & POLLIN) {
+        /* S114: wpa_supplicant restarted/died — drop the stale control
+         * handle and let ensure_wpa() reconnect and re-arm auto-connect. */
+        if (wfd >= 0 && (pfd[1].revents & (POLLHUP | POLLERR))) {
+            net_log("WARN", "wpa_supplicant connection lost - reconnecting");
+            wpa_close(st.wpa);
+            st.wpa = NULL;
+            auto_connect_rearm(&st);
+        } else if (wfd >= 0 && pfd[1].revents & POLLIN) {
             const char *state = wpa_poll_event(st.wpa);
             if (state) {
                 char extra[64];

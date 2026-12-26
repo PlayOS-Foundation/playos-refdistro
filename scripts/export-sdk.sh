@@ -431,8 +431,19 @@ fi
 # Decision and rationale: playos-spec/src/sdk-desktop-shim.md.
 DESKTOP="$SDK/desktop"
 BUILD_D="$DESKTOP/.build"
-RAYLIB_SRC="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)/playos-shell/external/raylib"
-API_SRC="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)/playos-platform-api"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# Workspace checkouts use sibling repos; CI/refdistro clones live under src/
+# (make setup). Support both so SDK bundle builds work without a workspace.
+if [ -d "$WORKSPACE/playos-shell/external/raylib" ]; then
+    RAYLIB_SRC="$WORKSPACE/playos-shell/external/raylib"
+else
+    RAYLIB_SRC="$REPO_DIR/src/playos-shell/external/raylib"
+fi
+if [ -d "$WORKSPACE/playos-platform-api" ]; then
+    API_SRC="$WORKSPACE/playos-platform-api"
+else
+    API_SRC="$REPO_DIR/src/playos-platform-api"
+fi
 
 mkdir -p "$DESKTOP/install/lib" "$DESKTOP/install/include"
 
@@ -477,6 +488,10 @@ if [ -d "$API_SRC" ]; then
 else
     echo "warning: no platform-api source at $API_SRC - desktop profile incomplete" >&2
 fi
+
+# Drop the host desktop build tree: the exported artifacts live under
+# desktop/install and frameworks/raylib/desktop; .build contains host paths.
+rm -rf "$BUILD_D"
 
 echo "==> Core: $(ls "$SDK/include/playos" | wc -l | tr -d ' ') libplayos headers, $([ -f "$SDK/include/playos_perf.h" ] && echo 1 || echo 0) perf helper, $(ls "$SDK/lib" | wc -l | tr -d ' ') link inputs, $(ls "$SDK/pkgconfig" | wc -l | tr -d ' ') pkg-config files"
 FW_LIST=""

@@ -31,6 +31,7 @@ REQUIRED=(
     PLAYOS_SHELL_COMMIT
     PLAYOS_SAMPLES_COMMIT
     PLAYOS_REFERENCE_DEVICES_COMMIT
+    PLAYOS_TOOLS_COMMIT
     RAYLIB_COMMIT
 )
 
@@ -73,6 +74,13 @@ done
 REF_DEV_COMMIT="$(get_pin PLAYOS_REFERENCE_DEVICES_COMMIT)"
 if [[ ! "$REF_DEV_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
     echo "ERROR: PLAYOS_REFERENCE_DEVICES_COMMIT must be a full 40-char commit SHA (got: $REF_DEV_COMMIT)" >&2
+    exit 1
+fi
+
+# Cross-check the tools pin format (full lowercase SHA).
+TOOLS_COMMIT="$(get_pin PLAYOS_TOOLS_COMMIT)"
+if [[ ! "$TOOLS_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "ERROR: PLAYOS_TOOLS_COMMIT must be a full 40-char commit SHA (got: $TOOLS_COMMIT)" >&2
     exit 1
 fi
 

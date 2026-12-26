@@ -35,6 +35,7 @@ PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=e11c50a99a24a50be0719d957e75f72462850455  # S112 daemon cloud base_url + trusted ServiceTicket
+PLAYOS_TOOLS_COMMIT=c8373b09845702accd5d3293ceae5ad108582f1a  # S92 SDK bundle manifest/CLI + S91/S93
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

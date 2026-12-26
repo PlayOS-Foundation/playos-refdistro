@@ -43,6 +43,13 @@ jobs:
         run: |
           bash scripts/verify-versions.sh versions.lock
 
+      - name: Checkout pinned playos-tools for the SDK bundle
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-tools
+          ref: ${{ steps.pins.outputs.playos_tools }}
+          path: .playos-tools
+
       - name: Setup host environment
         run: |
           bash scripts/setup-ubuntu.sh
@@ -189,6 +196,24 @@ jobs:
             --manifest output/release/playos-update.json \
             --sig output/release/playos-update.json.sig \
             --bundle "$BUNDLE"
+
+      - name: Build dev SDK bundle (artifact only; dev-latest assets unchanged)
+        run: |
+          bash scripts/export-sdk-bundle.sh \
+            --target output/ally \
+            --out output/release-sdk \
+            --tools-dir .playos-tools \
+            --samples-dir src/playos-samples
+
+      - name: Upload dev SDK bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ally-dev-sdk
+          path: |
+            output/release-sdk/playos-sdk-*.tar.xz
+            output/release-sdk/playos-sdk-*.tar.xz.sha256
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload dev update assets
         uses: actions/upload-artifact@v4

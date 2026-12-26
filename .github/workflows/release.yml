@@ -46,6 +46,13 @@ jobs:
         run: |
           bash scripts/verify-versions.sh versions.lock
 
+      - name: Checkout pinned playos-tools for the SDK bundle
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-tools
+          ref: ${{ steps.pins.outputs.playos_tools }}
+          path: .playos-tools
+
       - name: Setup host environment
         run: |
           bash scripts/setup-ubuntu.sh
@@ -213,6 +220,14 @@ jobs:
             "${{ github.ref_name }}" \
             "output/release/playos-${{ github.ref_name }}-sdk-headers.tar.gz"
 
+      - name: Build standalone SDK bundle
+        run: |
+          bash scripts/export-sdk-bundle.sh \
+            --target output/ally-production \
+            --out output/release \
+            --tools-dir .playos-tools \
+            --samples-dir src/playos-samples
+
       - name: Package installer image
         run: |
           cp output/ally-production/images/playos-ally-prod-usb.img \
@@ -247,6 +262,7 @@ jobs:
             - `playos-<tag>-rog-ally-update.playosb` — signed A/B update bundle (`playosb-3`)
             - `playos-update.json` + `playos-update.json.sig` — signed manifest the device fetches
             - `playos-<tag>-sdk-headers.tar.gz` — SDK public headers
+            - `playos-sdk-<version>-linux-x86_64.tar.xz` + `.sha256` — standalone SDK bundle (toolchain, CLI, templates, docs, samples, sdk-manifest.json)
             - `BOOTX64.EFI.signed` — dev-signed EFI artifact
             - `SHA256SUMS.txt` — checksums
 

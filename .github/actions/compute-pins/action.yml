@@ -11,6 +11,9 @@ outputs:
   toolchain:
     description: Hash of the Buildroot/kernel pins
     value: ${{ steps.read.outputs.toolchain }}
+  playos_tools:
+    description: Pinned playos-tools commit (SDK bundle scaffolding)
+    value: ${{ steps.read.outputs.playos_tools }}
 
 runs:
   using: composite
@@ -22,9 +25,15 @@ runs:
         br=$(sed -n 's/^BUILDROOT_COMMIT=\([0-9a-f]*\).*/\1/p' versions.lock)
         tc=$(grep -E '^(BUILDROOT_COMMIT|LINUX_VERSION|LINUX_SHA256)=' versions.lock \
              | sha256sum | cut -c1-16)
+        pt=$(sed -n 's/^PLAYOS_TOOLS_COMMIT=\([0-9a-f]*\).*/\1/p' versions.lock)
         if [ -z "$br" ]; then
           echo "::error::BUILDROOT_COMMIT missing from versions.lock"
           exit 1
         fi
+        if [ -z "$pt" ]; then
+          echo "::error::PLAYOS_TOOLS_COMMIT missing from versions.lock"
+          exit 1
+        fi
         echo "buildroot=$br" >> "$GITHUB_OUTPUT"
         echo "toolchain=$tc" >> "$GITHUB_OUTPUT"
+        echo "playos_tools=$pt" >> "$GITHUB_OUTPUT"

@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=ddf7346831a1ebf9cd306b2ec663b3778bf65d50  # S98 hardware-policy contract + readiness decisions
+PLAYOS_SPEC_COMMIT=14913c94a4f32d256af0e849ee59e2f98207c43a  # S90 SDK truth + S97/S98 results and hardware-policy contract
 PLAYOS_PLATFORM_API_COMMIT=5e75150a27ebace31874490f51bfbf4c9db434bd  # S112 cloud API + S97 evdev reopen + S98 probe refinement; 0.7.0
 PLAYOS_RUNTIME_COMMIT=05004cd5abdddad2ea0af58871c74adc77cbd170  # S102 libplayos-store + S98 SetHardwarePolicy wrapper
 PLAYOS_INIT_COMMIT=1aa47723e8df0b8b773b074cbb12037aa2d18654  # S97 resume recovery + S98 hardware policy + SetHardwarePolicy IPC

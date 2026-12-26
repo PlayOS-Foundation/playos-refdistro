@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include "playos/playos_device.h"
+#include "playos/playos.h"
 #include <linux/input-event-codes.h>
 #include <linux/uinput.h>
 #include <math.h>
@@ -87,6 +88,7 @@ static void caps_add(cJSON *caps);
 static long read_long_file(const char *path);
 static int proc_cpu_rss(pid_t pid, long *ticks, long *rss_kb);
 static pid_t find_game_pid(const char *game_id);
+static int mkdir_p(const char *path);
 static int find_running_game(char *out, size_t outsz);
 static double now_monotonic_ms(void);
 static cJSON *metrics_summary_json(const devd_metrics_t *m);
@@ -245,6 +247,118 @@ jint(cJSON *o, const char *key, int fallback)
 {
     cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
     return cJSON_IsNumber(v) ? (int)v->valuedouble : fallback;
+}
+
+const char *
+devd_device_arch(void)
+{
+#if defined(__x86_64__) || defined(__amd64__)
+    return "x86_64";
+#elif defined(__aarch64__)
+    return "aarch64";
+#else
+    return "unknown";
+#endif
+}
+
+static int
+manifest_required_string(cJSON *root, const char *key, char *out, size_t outsz)
+{
+    cJSON *v = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (!cJSON_IsString(v) || !v->valuestring || !v->valuestring[0])
+        return -1;
+    if (snprintf(out, outsz, "%s", v->valuestring) >= (int)outsz)
+        return -1;
+    return 0;
+}
+
+const char *
+devd_manifest_validate(const char *json, const char *expected_id,
+                       const char *device_arch, int max_api,
+                       struct devd_manifest_info *out, char *err, size_t errsz)
+{
+    static char fallback_err[160];
+    if (!err || errsz == 0) {
+        err = fallback_err;
+        errsz = sizeof(fallback_err);
+    }
+    err[0] = '\0';
+    cJSON *root = json ? cJSON_Parse(json) : NULL;
+    if (!cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        snprintf(err, errsz, "manifest.json is missing or not a JSON object");
+        return "invalid_manifest";
+    }
+
+    struct devd_manifest_info info;
+    memset(&info, 0, sizeof(info));
+    if (manifest_required_string(root, "id", info.id, sizeof(info.id)) != 0 ||
+        manifest_required_string(root, "name", info.name, sizeof(info.name)) != 0 ||
+        manifest_required_string(root, "version", info.version,
+                                 sizeof(info.version)) != 0) {
+        snprintf(err, errsz, "manifest requires non-empty id, name and version");
+        cJSON_Delete(root);
+        return "invalid_manifest";
+    }
+    if (!devd_game_id_valid(info.id)) {
+        snprintf(err, errsz, "manifest id %s is not a safe game id", info.id);
+        cJSON_Delete(root);
+        return "invalid_manifest";
+    }
+    if (expected_id && strcmp(info.id, expected_id) != 0) {
+        snprintf(err, errsz, "manifest id %s does not match requested id %s",
+                 info.id, expected_id);
+        cJSON_Delete(root);
+        return "id_mismatch";
+    }
+    if (manifest_required_string(root, "executable", info.executable,
+                                 sizeof(info.executable)) != 0 ||
+        !devd_rel_path_valid(info.executable)) {
+        snprintf(err, errsz, "manifest executable is not a safe relative path");
+        cJSON_Delete(root);
+        return "unsafe_path";
+    }
+    cJSON *icon = cJSON_GetObjectItemCaseSensitive(root, "icon");
+    if (icon && !cJSON_IsNull(icon)) {
+        if (!cJSON_IsString(icon) || !icon->valuestring ||
+            !devd_rel_path_valid(icon->valuestring) ||
+            strlen(icon->valuestring) >= sizeof(info.icon)) {
+            snprintf(err, errsz, "manifest icon is not a safe relative path");
+            cJSON_Delete(root);
+            return "unsafe_path";
+        }
+        snprintf(info.icon, sizeof(info.icon), "%s", icon->valuestring);
+    }
+    char arch[64];
+    if (manifest_required_string(root, "architecture", arch, sizeof(arch)) != 0) {
+        snprintf(err, errsz, "manifest architecture is required");
+        cJSON_Delete(root);
+        return "invalid_manifest";
+    }
+    if (device_arch && strcmp(arch, device_arch) != 0) {
+        snprintf(err, errsz, "manifest architecture %s does not match device %s",
+                 arch, device_arch);
+        cJSON_Delete(root);
+        return "arch_mismatch";
+    }
+    cJSON *api = cJSON_GetObjectItemCaseSensitive(root, "api_version");
+    if (!cJSON_IsNumber(api) || api->valuedouble != (double)(int)api->valuedouble ||
+        (int)api->valuedouble < 1) {
+        snprintf(err, errsz, "manifest api_version must be an integer >= 1");
+        cJSON_Delete(root);
+        return "invalid_manifest";
+    }
+    int api_version = (int)api->valuedouble;
+    if (max_api > 0 && api_version > max_api) {
+        snprintf(err, errsz, "manifest api_version %d is newer than device API %d",
+                 api_version, max_api);
+        cJSON_Delete(root);
+        return "api_too_new";
+    }
+    if (out)
+        *out = info;
+    cJSON_Delete(root);
+    return NULL;
 }
 
 static int
@@ -467,6 +581,120 @@ devd_path_join(const char *root, const char *rel, char *out, size_t outsz)
     return 0;
 }
 
+int
+devd_rel_path_valid(const char *rel)
+{
+    if (!rel || !rel[0])
+        return 0;
+    size_t len = strlen(rel);
+    if (len > 255 || rel[0] == '/' || rel[len - 1] == '/')
+        return 0;
+    const char *p = rel;
+    while (*p) {
+        const char *e = strchr(p, '/');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        if (n == 0 || (n == 1 && p[0] == '.') ||
+            (n == 2 && p[0] == '.' && p[1] == '.'))
+            return 0;
+        for (size_t i = 0; i < n; i++) {
+            unsigned char c = (unsigned char)p[i];
+            if (c == '\\' || c < 0x20 || c == 0x7f)
+                return 0;
+        }
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    return 1;
+}
+
+int
+devd_remove_tree(const char *path)
+{
+    struct stat st;
+    if (lstat(path, &st) != 0)
+        return errno == ENOENT ? 0 : -1;
+    if (!S_ISDIR(st.st_mode))
+        return unlink(path) == 0 || errno == ENOENT ? 0 : -1;
+    DIR *d = opendir(path);
+    if (!d)
+        return -1;
+    struct dirent *e;
+    int rc = 0;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
+        char child[PATH_MAX];
+        if (snprintf(child, sizeof(child), "%s/%s", path, e->d_name) >=
+            (int)sizeof(child)) {
+            rc = -1;
+            break;
+        }
+        if (devd_remove_tree(child) != 0) {
+            rc = -1;
+            break;
+        }
+    }
+    closedir(d);
+    if (rc == 0 && rmdir(path) != 0)
+        rc = -1;
+    return rc;
+}
+
+int
+devd_game_swap(const char *root, const char *id, const char *stage_dir,
+               int *replaced, char *err, size_t errsz)
+{
+    if (replaced)
+        *replaced = 0;
+    if (!root || !id || !stage_dir || !devd_game_id_valid(id)) {
+        if (err && errsz)
+            snprintf(err, errsz, "invalid install arguments");
+        return -1;
+    }
+    if (mkdir_p(root) != 0) {
+        if (err && errsz)
+            snprintf(err, errsz, "cannot create games root");
+        return -1;
+    }
+    char cur[PATH_MAX], newp[PATH_MAX], oldp[PATH_MAX];
+    if (snprintf(cur, sizeof(cur), "%s/%s", root, id) >= (int)sizeof(cur) ||
+        snprintf(newp, sizeof(newp), "%s/%s.new", root, id) >= (int)sizeof(newp) ||
+        snprintf(oldp, sizeof(oldp), "%s/%s.old", root, id) >= (int)sizeof(oldp)) {
+        if (err && errsz)
+            snprintf(err, errsz, "install path too long");
+        return -1;
+    }
+    (void)devd_remove_tree(newp);
+    (void)devd_remove_tree(oldp);
+    if (rename(stage_dir, newp) != 0) {
+        if (err && errsz)
+            snprintf(err, errsz, "cannot stage new install");
+        return -1;
+    }
+    struct stat st;
+    int had_prev = lstat(cur, &st) == 0;
+    if (had_prev && rename(cur, oldp) != 0) {
+        (void)devd_remove_tree(newp);
+        if (err && errsz)
+            snprintf(err, errsz, "cannot move previous install");
+        return -1;
+    }
+    if (rename(newp, cur) != 0) {
+        if (had_prev)
+            (void)rename(oldp, cur);
+        (void)devd_remove_tree(newp);
+        if (err && errsz)
+            snprintf(err, errsz, "cannot activate new install");
+        return -1;
+    }
+    if (had_prev)
+        (void)devd_remove_tree(oldp);
+    if (replaced)
+        *replaced = had_prev;
+    return 0;
+}
+
 /* ── process helpers ───────────────────────────────────────────────── */
 
 static pid_t
@@ -612,24 +840,45 @@ devd_tar_extract(const char *tar_path, const char *dst_dir)
             snprintf(name, sizeof(name), "%.100s", hname);
         }
         size_t nlen = strlen(name);
+        int trailing_slash = nlen > 0 && name[nlen - 1] == '/';
         while (nlen > 0 && name[nlen - 1] == '/')
             name[--nlen] = '\0';
         if (name[0] == '\0')
             continue;
-        if (name[0] == '/' || path_has_dotdot(name))
+        if (trailing_slash && type != '5')
+            goto out;
+        if (!devd_rel_path_valid(name))
             goto out;
 
+        unsigned long long mode = tar_octal(header + 100, 8);
+        int exec_bit = mode != ~0ULL && (mode & 0111) != 0;
         unsigned long long size = tar_octal(header + 124, 12);
         if (size == ~0ULL || size > DEVD_MAX_UPLOAD)
             goto out;
 
         char out[PATH_MAX];
+        {
+            char rel_parent[300], full_parent[PATH_MAX];
+            const char *slash = strrchr(name, '/');
+            if (slash) {
+                size_t plen = (size_t)(slash - name);
+                if (plen == 0 || plen >= sizeof(rel_parent))
+                    goto out;
+                memcpy(rel_parent, name, plen);
+                rel_parent[plen] = '\0';
+                if (snprintf(full_parent, sizeof(full_parent), "%s/%s",
+                             dst_dir, rel_parent) >= (int)sizeof(full_parent) ||
+                    mkdir_p(full_parent) != 0)
+                    goto out;
+            }
+        }
         if (devd_path_join(dst_dir, name, out, sizeof(out)) != 0)
             goto out;
 
         if (type == '5') {
             if (mkdir_p(out) != 0)
                 goto out;
+            (void)chmod(out, 0755);
         } else {
             char parent[PATH_MAX];
             snprintf(parent, sizeof(parent), "%s", out);
@@ -656,6 +905,7 @@ devd_tar_extract(const char *tar_path, const char *dst_dir)
                 }
                 left -= want;
             }
+            (void)fchmod(fd, exec_bit ? 0755 : 0644);
             close(fd);
         }
         unsigned long long pad = (512 - (size % 512)) % 512;
@@ -684,13 +934,15 @@ devd_upload_kind_valid(const char *kind)
 {
     return kind && (strcmp(kind, "binary") == 0 ||
                     strcmp(kind, "assets_tar") == 0 ||
+                    strcmp(kind, "game_tar") == 0 ||
                     strcmp(kind, "update_bundle") == 0);
 }
 
 size_t
 devd_upload_limit(const char *kind)
 {
-    if (kind && strcmp(kind, "update_bundle") == 0)
+    if (kind && (strcmp(kind, "update_bundle") == 0 ||
+                 strcmp(kind, "game_tar") == 0))
         return DEVD_MAX_BUNDLE;
     return DEVD_MAX_UPLOAD;
 }
@@ -708,6 +960,11 @@ devd_upload_name_valid(const char *kind, const char *name)
     if (kind && strcmp(kind, "update_bundle") == 0) {
         size_t n = strlen(name);
         if (n <= 8 || strcmp(name + n - 8, ".playosb") != 0)
+            return 0;
+    }
+    if (kind && strcmp(kind, "game_tar") == 0) {
+        size_t n = strlen(name);
+        if (n <= 4 || strcmp(name + n - 4, ".tar") != 0)
             return 0;
     }
     return 1;
@@ -945,23 +1202,27 @@ upload_finish(cJSON *resp)
         return 0;
     }
 
-    if (strcmp(g_upload.kind, "assets_tar") == 0) {
+    int is_assets = strcmp(g_upload.kind, "assets_tar") == 0;
+    int is_game = strcmp(g_upload.kind, "game_tar") == 0;
+    if (is_assets || is_game) {
         char dir[300], dst[320];
+        const char *leaf = is_game ? "game" : "assets";
         if (snprintf(dir, sizeof(dir), "%s/%s", DEVD_STAGING, g_upload.id) >= (int)sizeof(dir) ||
-            snprintf(dst, sizeof(dst), "%s/assets", dir) >= (int)sizeof(dst)) {
+            snprintf(dst, sizeof(dst), "%s/%s", dir, leaf) >= (int)sizeof(dst)) {
             upload_reset();
             return -4;
         }
         if (devd_tar_extract(g_upload.path, dst) != 0) {
+            (void)devd_remove_tree(dst);
             upload_reset();
             return -4;
         }
-        snprintf(rel, sizeof(rel), "staging/%s/assets", g_upload.id);
+        snprintf(rel, sizeof(rel), "staging/%s/%s", g_upload.id, leaf);
         unlink(g_upload.path);
     }
     cJSON_AddStringToObject(resp, "path", rel);
     cJSON_AddStringToObject(resp, "kind",
-                            strcmp(g_upload.kind, "assets_tar") == 0 ? "assets" : "binary");
+                            is_assets ? "assets" : (is_game ? "game" : "binary"));
     cJSON_AddStringToObject(resp, "sha256", hex);
     upload_reset();
     return 0;
@@ -1024,10 +1285,15 @@ devd_game_id_valid(const char *id)
 {
     if (!id || !id[0] || strlen(id) >= 128)
         return 0;
-    for (const char *p = id; *p; p++)
+    if (!((id[0] >= 'a' && id[0] <= 'z') || (id[0] >= 'A' && id[0] <= 'Z') ||
+          (id[0] >= '0' && id[0] <= '9')))
+        return 0;
+    for (const char *p = id + 1; *p; p++)
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
               (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' || *p == '-'))
             return 0;
+    if (strstr(id, ".."))
+        return 0;
     return 1;
 }
 
@@ -1413,7 +1679,7 @@ op_hello(client_t *c, int id, cJSON *args)
                            "screenshot", "download", "logs", "restart", "bench",
                            "update", "reboot", "display", "display_set", "config",
                            "config_set", "games", "games_launch", "games_terminate",
-                           "slots", "slots_rollback", "input_attach",
+                           "games_deploy", "slots", "slots_rollback", "input_attach",
                            "input_destroy", "input", "input_seq",
                            "crashes", "perf", "profile", "device_profile", "screen_stream",
                            "time", "time_sync", "time_set", "wifi"};
@@ -1666,6 +1932,8 @@ op_status(client_t *c, int id)
     char ver[64] = "unknown";
     read_key("/etc/playos/build-info", "PLAYOS_VERSION", ver, sizeof(ver));
     cJSON_AddStringToObject(dev, "os_version", ver);
+    cJSON_AddStringToObject(dev, "architecture", devd_device_arch());
+    cJSON_AddNumberToObject(dev, "api_version", PLAYOS_API_VERSION);
     cJSON_AddItemToObject(r, "device", dev);
     if (g_device_id[0])
         cJSON_AddStringToObject(r, "id", g_device_id);
@@ -1820,7 +2088,7 @@ op_push(client_t *c, int id, const char *sub, cJSON *args)
         cJSON_Delete(o);
         if (rc == -2) send_error(c, id, "busy", "upload/operation busy");
         else if (rc == -3) send_error(c, id, "verify_failed", "sha256/size mismatch");
-        else if (rc == -4) send_error(c, id, "denied", "unsafe assets archive");
+        else if (rc == -4) send_error(c, id, "denied", "unsafe archive");
         else if (rc == -5) send_error(c, id, "unsupported", "unknown push op");
         else send_error(c, id, "bad_request", "invalid upload arguments");
     }
@@ -3319,6 +3587,240 @@ op_games_terminate(client_t *c, int id, cJSON *args)
     cJSON *o = response(id);
     cJSON *r = cJSON_CreateObject();
     cJSON_AddBoolToObject(r, "terminated", 1);
+    cJSON_AddItemToObject(o, "result", r);
+    send_json(c, o);
+}
+
+static int
+game_read_manifest(const char *payload, char **out)
+{
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s/manifest.json", payload) >=
+        (int)sizeof(path))
+        return -1;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        st.st_size > 256 * 1024) {
+        close(fd);
+        return -1;
+    }
+    char *buf = malloc((size_t)st.st_size + 1);
+    if (!buf) {
+        close(fd);
+        return -1;
+    }
+    ssize_t n = read(fd, buf, (size_t)st.st_size);
+    close(fd);
+    if (n != st.st_size) {
+        free(buf);
+        return -1;
+    }
+    buf[n] = '\0';
+    *out = buf;
+    return 0;
+}
+
+static int
+game_installed_version(const char *gid, char *out, size_t outsz)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "/data/games/%s/manifest.json", gid);
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    char buf[16384];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    cJSON *root = cJSON_Parse(buf);
+    const char *v = root ? jstr(root, "version") : NULL;
+    int ok = 0;
+    if (v && outsz) {
+        snprintf(out, outsz, "%s", v);
+        ok = 1;
+    }
+    cJSON_Delete(root);
+    return ok ? 0 : -1;
+}
+
+static int
+tree_scan_regular(const char *path, int *files, unsigned long long *bytes)
+{
+    struct stat st;
+    if (lstat(path, &st) != 0)
+        return -1;
+    if (S_ISREG(st.st_mode)) {
+        (*files)++;
+        *bytes += (unsigned long long)st.st_size;
+        return 0;
+    }
+    if (!S_ISDIR(st.st_mode))
+        return -1;
+    DIR *d = opendir(path);
+    if (!d)
+        return -1;
+    int rc = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
+        char child[PATH_MAX];
+        if (snprintf(child, sizeof(child), "%s/%s", path, e->d_name) >=
+            (int)sizeof(child)) {
+            rc = -1;
+            break;
+        }
+        if (tree_scan_regular(child, files, bytes) != 0) {
+            rc = -1;
+            break;
+        }
+    }
+    closedir(d);
+    return rc;
+}
+
+static int
+send_terminate_game(void)
+{
+    const char *body = "{\"v\":1,\"type\":\"TerminateGame\"}";
+    char reply[4096], err[128];
+    if (ctrl_exchange(body, reply, sizeof(reply), err, sizeof(err)) != 0)
+        return -1;
+    cJSON *root = cJSON_Parse(reply);
+    const char *type = root ? jstr(root, "type") : NULL;
+    int ok = type && strcmp(type, "TerminateGameAck") == 0;
+    cJSON_Delete(root);
+    return ok ? 0 : -1;
+}
+
+static void
+op_games_deploy(client_t *c, int id, cJSON *args)
+{
+    const char *gid = jstr(args, "id");
+    const char *path = jstr(args, "path");
+    cJSON *rr = cJSON_GetObjectItemCaseSensitive(args, "replace_running");
+    int replace_running = cJSON_IsTrue(rr);
+    char full[PATH_MAX];
+
+    if (!devd_game_id_valid(gid)) {
+        send_error(c, id, "bad_request", "invalid game id");
+        return;
+    }
+    if (!path || devd_path_join("/data/devd", path, full, sizeof(full)) != 0 ||
+        strncmp(full, "/data/devd/staging/", 19) != 0) {
+        send_error(c, id, "denied", "payload path outside staging");
+        return;
+    }
+    struct stat st;
+    if (lstat(full, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        send_error(c, id, "not_found", "staged payload not found");
+        return;
+    }
+
+    char *manifest = NULL;
+    if (game_read_manifest(full, &manifest) != 0) {
+        send_error(c, id, "invalid_manifest", "manifest.json missing or unreadable");
+        return;
+    }
+    struct devd_manifest_info mi;
+    char merr[160];
+    const char *code = devd_manifest_validate(manifest, gid, devd_device_arch(),
+                                               PLAYOS_API_VERSION, &mi, merr,
+                                               sizeof(merr));
+    free(manifest);
+    if (code) {
+        send_error(c, id, code, merr);
+        return;
+    }
+
+    char exepath[PATH_MAX];
+    if (devd_path_join(full, mi.executable, exepath, sizeof(exepath)) != 0 ||
+        lstat(exepath, &st) != 0 || !S_ISREG(st.st_mode)) {
+        send_error(c, id, "missing_executable",
+                   "manifest executable not found in payload");
+        return;
+    }
+    if (mi.icon[0]) {
+        char iconpath[PATH_MAX];
+        if (devd_path_join(full, mi.icon, iconpath, sizeof(iconpath)) != 0 ||
+            lstat(iconpath, &st) != 0 || !S_ISREG(st.st_mode)) {
+            send_error(c, id, "invalid_manifest", "manifest icon not found in payload");
+            return;
+        }
+    }
+
+    int files = 0;
+    unsigned long long bytes = 0;
+    if (tree_scan_regular(full, &files, &bytes) != 0) {
+        send_error(c, id, "denied", "payload contains unsupported file types");
+        return;
+    }
+
+    if (find_game_pid(gid) > 0) {
+        if (!replace_running) {
+            send_error(c, id, "game_running", "game is running (use replace_running)");
+            return;
+        }
+        (void)send_terminate_game();
+        int waited = 0;
+        while (find_game_pid(gid) > 0 && waited < 5000) {
+            usleep(100 * 1000);
+            waited += 100;
+        }
+        if (find_game_pid(gid) > 0) {
+            send_error(c, id, "game_running", "game did not terminate");
+            return;
+        }
+    }
+
+    if (chmod(exepath, 0755) != 0) {
+        send_error(c, id, "io_error", "cannot mark executable");
+        return;
+    }
+
+    char prev_version[64] = "";
+    int had_prev = game_installed_version(gid, prev_version,
+                                          sizeof(prev_version)) == 0;
+    int replaced = 0;
+    char serr[160] = "";
+    char parent[PATH_MAX];
+    snprintf(parent, sizeof(parent), "%s", full);
+    char *slash = strrchr(parent, '/');
+    if (slash)
+        *slash = '\0';
+
+    if (devd_game_swap("/data/games", gid, full, &replaced, serr, sizeof(serr)) != 0) {
+        if (strncmp(parent, "/data/devd/staging/", 19) != 0)
+            parent[0] = '\0';
+        if (parent[0])
+            (void)devd_remove_tree(parent);
+        send_error(c, id, "io_error", serr[0] ? serr : "install failed");
+        return;
+    }
+    if (strncmp(parent, "/data/devd/staging/", 19) == 0)
+        (void)devd_remove_tree(parent);
+
+    char installed[512];
+    snprintf(installed, sizeof(installed), "/data/games/%s", gid);
+    log_line("games_deploy id=%s version=%s replaced=%d files=%d bytes=%llu ok=1",
+             gid, mi.version, replaced, files, bytes);
+
+    cJSON *o = response(id);
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "id", mi.id);
+    cJSON_AddStringToObject(r, "name", mi.name);
+    cJSON_AddStringToObject(r, "version", mi.version);
+    cJSON_AddStringToObject(r, "path", installed);
+    cJSON_AddBoolToObject(r, "replaced", replaced);
+    if (replaced && had_prev)
+        cJSON_AddStringToObject(r, "previous_version", prev_version);
+    else
+        cJSON_AddNullToObject(r, "previous_version");
+    cJSON_AddNumberToObject(r, "files", files);
+    cJSON_AddNumberToObject(r, "bytes", (double)bytes);
     cJSON_AddItemToObject(o, "result", r);
     send_json(c, o);
 }
@@ -5483,6 +5985,9 @@ process_line(client_t *c, char *line)
         else op_games_launch(c, id, args);
     } else if (strcmp(op, "games_terminate") == 0) {
         op_games_terminate(c, id, args);
+    } else if (strcmp(op, "games_deploy") == 0) {
+        if (!args) { send_error(c, id, "bad_request", "missing args"); }
+        else op_games_deploy(c, id, args);
     } else if (strcmp(op, "slots") == 0) {
         op_slots(c, id, args);
     } else if (strcmp(op, "slots_rollback") == 0) {

@@ -197,36 +197,44 @@ to pass a real pad through. Input fidelity remains a human check.
 Without KVM access QEMU falls back to TCG: the default 90 s timeout can expire before
 autostart, so pass `--timeout 150` (or more) and `--keep` to inspect the serial log.
 
-**Device** — use the `rogallydeveloper` skill and its SDK-game recipe. The current dev-only
-workaround (a manual `tar | ssh` install) is below; the planned atomic
-`playos-dev games deploy` loop arrives in Sprint 94 (not implemented yet). The short form:
+**Device** — use the `rogallydeveloper` skill. On a dev image with `playos-devd`, deploy,
+run and tail logs through the atomic Sprint 94 loop (no manual tar/SSH):
 
 ```sh
-ALLY=<ally-ip>   # from the rogallydeveloper skill; Settings → Network on the device
-GAME_ID=$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' manifest.json | head -1)
-DEV=/home/nikmes/playos/playos-tools/tools/playos-dev/playos_dev.py
-
-rm -rf /tmp/game-payload && mkdir -p /tmp/game-payload/bin
-cp build-device/bin/game /tmp/game-payload/bin/game
-cp manifest.json /tmp/game-payload/
-for d in assets resources; do [ -d "$d" ] && cp -a "$d" /tmp/game-payload/; done
-tar -czf "/tmp/$GAME_ID.tar.gz" -C /tmp/game-payload .
-
-python3 "$DEV" --host "$ALLY" games terminate 2>/dev/null || true
-ssh root@"$ALLY" "rm -rf '/data/games/$GAME_ID.new' && mkdir -p '/data/games/$GAME_ID.new' &&
-  tar -xzf - -C '/data/games/$GAME_ID.new'" < "/tmp/$GAME_ID.tar.gz"
-ssh root@"$ALLY" "rm -rf '/data/games/$GAME_ID.old';
-  mv '/data/games/$GAME_ID' '/data/games/$GAME_ID.old' 2>/dev/null;
-  mv '/data/games/$GAME_ID.new' '/data/games/$GAME_ID';
-  chmod -R a+rX '/data/games/$GAME_ID'"
-
-python3 "$DEV" --host "$ALLY" games launch "$GAME_ID"
-python3 "$DEV" --host "$ALLY" logs init --grep "spawning game" --lines 20
-ssh root@"$ALLY" "tail -20 '/data/log/game-$GAME_ID-stderr.log'"
+ALLY=<ally-ip>   # from rogallydeveloper; Settings → Network on the device
+P="$PLAYOS_SDK/bin/playos"
+"$P" deploy . --host "$ALLY" --json                         # build device + atomic deploy
+"$P" run . --profile device --host "$ALLY" --timeout 15    # deploy, launch, tail log
+"$P" logs "$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' manifest.json | head -1)" \
+  --profile device --host "$ALLY" --follow
 ```
 
-Add `assets/` and `resources/` to the tar exactly as above: the device runs with the game
-directory as cwd, so relative paths resolve there. Use `games terminate`, never `kill` by PID.
+`playos deploy` accepts the project directory or a `.gpk` (`--key <pub>`), stages the
+device build into an uncompressed ustar, pushes upload kind `game_tar` and calls devd
+`games_deploy`: manifest/id/executable/arch/API validation, running-game check
+(`game_running`; `--replace-running` terminates and waits up to 5 s), executable `0755`,
+and an atomic `<id>.new`/`<id>.old` swap with rollback. Saves and cache are never touched.
+`playos run --profile device` builds (unless `--no-build`), deploys, launches via
+`games_launch` and follows `game:<id>` logs for `--timeout` seconds (`0` returns after
+launch).
+
+`playos-dev` equivalent (staged payload directory or ustar tar):
+
+```sh
+DEV=/home/nikmes/playos/playos-tools/tools/playos-dev/playos_dev.py
+python3 "$DEV" --host "$ALLY" games deploy /tmp/game-payload --replace-running
+python3 "$DEV" --host "$ALLY" games launch "$GAME_ID"
+python3 "$DEV" --host "$ALLY" logs "game:$GAME_ID" -f
+```
+
+Keep `assets/` and `resources/` in the payload: the device runs with the game directory as
+cwd, so relative paths resolve there. Use `games terminate`/`--replace-running`, never
+`kill` by PID.
+
+Manual fallback (only if the dev image has no `playos-devd`): stage `/data/games/<id>.new`
+with an uncompressed tar over SSH, swap `.old`/`<id>`/`.new`, `chmod -R a+rX`, then
+`games launch` and read `/data/log/game-<id>-stderr.log`. Never replace a running game's
+files.
 
 ## 6. Ship it in the image (optional)
 
@@ -242,7 +250,7 @@ To make the program a first-boot library title, it must be built and installed b
 
 `playos-init` copies `/usr/share/playos/games/*` into `/data/games/` **only on the first boot
 of a fresh `/data`**. An existing device keeps its old copy; update it by replacing
-`/data/games/<id>/` (the SSH path above) or by wiping `/data` on a fresh flash.
+`/data/games/<id>/` (the `playos deploy` path above) or by wiping `/data` on a fresh flash.
 
 After changing a local package, rebuild it for the specific output and verify the binary
 inside `images/rootfs.squashfs`; Buildroot sometimes ships a stale one (see the

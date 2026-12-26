@@ -125,14 +125,18 @@ public symbol/signature changes without an ADR.
 
 ## 8. Implemented vs planned
 
-- **Implemented (S90):** layered SDK export, three profiles, CMake/Meson device builds,
-  raylib ES3/GL43, SDL3 framework + closure + `playos_sdl`, cloud API/manifest validation,
-  four templates, Taisei port (`playos-tools/ports/taisei`), docs/skills truth check + CI.
-- **Planned (Sprints 91–95, not yet available):** unified `playos` CLI
-  (`templates/new/validate/build/run/test/doctor`, `--json` + exit codes), standalone
-  versioned SDK bundle + manifest/checksums, deterministic `.gpk` packaging/signing/store
-  tooling, dev device atomic deploy/run/log loop (`playos-dev games deploy`), deeper
-  cookbook/API/agent content. Do not document or invoke these as existing.
+- **Implemented (S90–S94):** layered SDK export, three profiles, CMake/Meson device
+  builds, raylib ES3/GL43, SDL3 framework + closure + `playos_sdl`, cloud API/manifest
+  validation, four templates, Taisei port (`playos-tools/ports/taisei`), docs/skills truth
+  check + CI; unified `playos` CLI (`templates/new/validate/build/run/deploy/logs/test/
+  doctor/sdk info`, `--json` + exit codes); standalone versioned SDK bundle +
+  manifest/checksums; deterministic `.gpk` packaging/signing/store tooling; dev device
+  atomic deploy/run/log loop (`playos deploy`, `playos run --profile device`, `playos logs
+  --profile device`, `playos-dev games deploy` + MCP `dev_games` deploy action; dev
+  images only).
+- **Planned (Sprint 95, not yet available):** deeper cookbook/API/agent content and richer
+  starters; on-device `.gpk` store client (S24+). Do not document or invoke these as
+  existing.
 
 ## 9. Common pitfalls
 

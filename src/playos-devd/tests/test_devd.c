@@ -2,6 +2,7 @@
 #include "devd.h"
 #include "sha256.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,13 +63,22 @@ test_upload_rules(void)
 {
     CHECK(devd_upload_kind_valid("binary"));
     CHECK(devd_upload_kind_valid("assets_tar"));
+    CHECK(devd_upload_kind_valid("game_tar"));
     CHECK(devd_upload_kind_valid("update_bundle"));
     CHECK(!devd_upload_kind_valid("bundle"));
     CHECK(!devd_upload_kind_valid(NULL));
 
     CHECK(devd_upload_limit("binary") == 64u * 1024u * 1024u);
     CHECK(devd_upload_limit("assets_tar") == 64u * 1024u * 1024u);
+    CHECK(devd_upload_limit("game_tar") == 256u * 1024u * 1024u);
     CHECK(devd_upload_limit("update_bundle") == 256u * 1024u * 1024u);
+
+    CHECK(devd_upload_name_valid("game_tar", "game.tar"));
+    CHECK(devd_upload_name_valid("game_tar", "my-game_1.tar"));
+    CHECK(!devd_upload_name_valid("game_tar", "game.zip"));
+    CHECK(!devd_upload_name_valid("game_tar", "game"));
+    CHECK(!devd_upload_name_valid("game_tar", ".tar"));
+    CHECK(!devd_upload_name_valid("game_tar", "../game.tar"));
 
     CHECK(devd_upload_name_valid("update_bundle", "playos-0.2.0.playosb"));
     CHECK(devd_upload_name_valid("update_bundle", "a_b-1.playosb"));
@@ -116,9 +126,16 @@ test_control_rules(void)
 
     CHECK(devd_game_id_valid("local.galaga"));
     CHECK(devd_game_id_valid("com.playos.sample-bullet-hell"));
+    CHECK(devd_game_id_valid("A1._-x"));
     CHECK(!devd_game_id_valid("../etc"));
     CHECK(!devd_game_id_valid("a b"));
     CHECK(!devd_game_id_valid(""));
+    CHECK(!devd_game_id_valid("."));
+    CHECK(!devd_game_id_valid(".."));
+    CHECK(!devd_game_id_valid(".hidden"));
+    CHECK(!devd_game_id_valid("-abc"));
+    CHECK(!devd_game_id_valid("a..b"));
+    CHECK(!devd_game_id_valid("a/b"));
 }
 
 static void
@@ -173,6 +190,222 @@ test_paths(void)
     CHECK(devd_path_join(root, "../etc/passwd", out, sizeof(out)) != 0);
     CHECK(devd_path_join(root, "/etc/passwd", out, sizeof(out)) != 0);
     rmdir(root);
+
+    CHECK(devd_rel_path_valid("manifest.json"));
+    CHECK(devd_rel_path_valid("bin/game"));
+    CHECK(devd_rel_path_valid("assets/icon.png"));
+    CHECK(!devd_rel_path_valid(""));
+    CHECK(!devd_rel_path_valid(NULL));
+    CHECK(!devd_rel_path_valid("/etc/passwd"));
+    CHECK(!devd_rel_path_valid("a/../b"));
+    CHECK(!devd_rel_path_valid("./a"));
+    CHECK(!devd_rel_path_valid("a/./b"));
+    CHECK(!devd_rel_path_valid("a//b"));
+    CHECK(!devd_rel_path_valid("a/"));
+    CHECK(!devd_rel_path_valid("a\\b"));
+    CHECK(!devd_rel_path_valid("a\tb"));
+    {
+        char longp[300];
+        memset(longp, 'a', sizeof(longp) - 1);
+        longp[sizeof(longp) - 1] = '\0';
+        CHECK(!devd_rel_path_valid(longp));
+    }
+}
+
+static void
+test_manifest_validate(void)
+{
+    struct devd_manifest_info info;
+    char err[160];
+    const char *code;
+    const char *good =
+        "{\"id\":\"com.example.game\",\"name\":\"Example\","
+        "\"version\":\"1.2.3\",\"executable\":\"bin/game\","
+        "\"api_version\":1,\"architecture\":\"x86_64\","
+        "\"icon\":\"assets/icon.png\"}";
+
+    code = devd_manifest_validate(good, "com.example.game", "x86_64", 1,
+                                  &info, err, sizeof(err));
+    CHECK(code == NULL);
+    CHECK(strcmp(info.id, "com.example.game") == 0);
+    CHECK(strcmp(info.name, "Example") == 0);
+    CHECK(strcmp(info.version, "1.2.3") == 0);
+    CHECK(strcmp(info.executable, "bin/game") == 0);
+    CHECK(strcmp(info.icon, "assets/icon.png") == 0);
+
+    code = devd_manifest_validate(good, "com.example.other", "x86_64", 1,
+                                  NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "id_mismatch") == 0);
+
+    code = devd_manifest_validate(good, NULL, "aarch64", 1, NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "arch_mismatch") == 0);
+
+    code = devd_manifest_validate(good, "com.example.game", "x86_64", 3,
+                                  NULL, err, sizeof(err));
+    CHECK(code == NULL);
+
+    code = devd_manifest_validate("not json", "com.example.game", "x86_64", 1,
+                                  NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "invalid_manifest") == 0);
+
+    code = devd_manifest_validate("{\"id\":\"com.example.game\"}", "com.example.game",
+                                  "x86_64", 1, NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "invalid_manifest") == 0);
+
+    const char *newer =
+        "{\"id\":\"com.example.game\",\"name\":\"E\",\"version\":\"1\","
+        "\"executable\":\"bin/game\",\"api_version\":2,"
+        "\"architecture\":\"x86_64\"}";
+    code = devd_manifest_validate(newer, "com.example.game", "x86_64", 1,
+                                  NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "api_too_new") == 0);
+
+    const char *bad_exe =
+        "{\"id\":\"com.example.game\",\"name\":\"E\",\"version\":\"1\","
+        "\"executable\":\"../bin/game\",\"api_version\":1,"
+        "\"architecture\":\"x86_64\"}";
+    code = devd_manifest_validate(bad_exe, "com.example.game", "x86_64", 1,
+                                  NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "unsafe_path") == 0);
+
+    const char *bad_icon =
+        "{\"id\":\"com.example.game\",\"name\":\"E\",\"version\":\"1\","
+        "\"executable\":\"bin/game\",\"api_version\":1,"
+        "\"architecture\":\"x86_64\",\"icon\":\"/abs/icon.png\"}";
+    code = devd_manifest_validate(bad_icon, "com.example.game", "x86_64", 1,
+                                  NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "unsafe_path") == 0);
+
+    const char *bad_id =
+        "{\"id\":\"..\",\"name\":\"E\",\"version\":\"1\","
+        "\"executable\":\"bin/game\",\"api_version\":1,"
+        "\"architecture\":\"x86_64\"}";
+    code = devd_manifest_validate(bad_id, "..", "x86_64", 1, NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "invalid_manifest") == 0);
+
+    const char *bad_api =
+        "{\"id\":\"com.example.game\",\"name\":\"E\",\"version\":\"1\","
+        "\"executable\":\"bin/game\",\"api_version\":0,"
+        "\"architecture\":\"x86_64\"}";
+    code = devd_manifest_validate(bad_api, "com.example.game", "x86_64", 1,
+                                  NULL, err, sizeof(err));
+    CHECK(code && strcmp(code, "invalid_manifest") == 0);
+    CHECK(strcmp(devd_device_arch(), "unknown") != 0);
+}
+
+static int
+test_mkdirs(const char *path)
+{
+    char tmp[PATH_MAX];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
+                return -1;
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
+        return -1;
+    return 0;
+}
+
+static void
+test_game_swap(void)
+{
+    char tmpl[] = "/tmp/devd-swap-XXXXXX";
+    char *base = mkdtemp(tmpl);
+    char root[PATH_MAX], stage1[PATH_MAX], stage2[PATH_MAX], p[PATH_MAX];
+    char err[160];
+    char *saves;
+    int replaced = -1;
+    CHECK(base != NULL);
+    if (!base)
+        return;
+    snprintf(root, sizeof(root), "%s/games", base);
+    snprintf(stage1, sizeof(stage1), "%s/stage1", base);
+    snprintf(stage2, sizeof(stage2), "%s/stage2", base);
+    saves = strdup(base);
+
+    CHECK(mkdir(root, 0755) == 0);
+    CHECK(mkdir(stage1, 0755) == 0);
+    snprintf(p, sizeof(p), "%s/manifest.json", stage1);
+    FILE *f = fopen(p, "w");
+    CHECK(f != NULL);
+    if (f) {
+        fputs("{\"version\":\"1.0.0\"}", f);
+        fclose(f);
+    }
+
+    /* Fresh install. */
+    CHECK(devd_game_swap(root, "com.example.game", stage1, &replaced,
+                         err, sizeof(err)) == 0);
+    CHECK(replaced == 0);
+    snprintf(p, sizeof(p), "%s/com.example.game/manifest.json", root);
+    CHECK(access(p, R_OK) == 0);
+    snprintf(p, sizeof(p), "%s/com.example.game.new", root);
+    CHECK(access(p, F_OK) != 0);
+    snprintf(p, sizeof(p), "%s/com.example.game.old", root);
+    CHECK(access(p, F_OK) != 0);
+
+    /* Replacement with stale .new and .old present. */
+    CHECK(mkdir(stage2, 0755) == 0);
+    snprintf(p, sizeof(p), "%s/manifest.json", stage2);
+    f = fopen(p, "w");
+    CHECK(f != NULL);
+    if (f) {
+        fputs("{\"version\":\"2.0.0\"}", f);
+        fclose(f);
+    }
+    snprintf(p, sizeof(p), "%s/com.example.game.new/junk", root);
+    CHECK(test_mkdirs(p) == 0);
+    CHECK(test_mkdirs(stage2) == 0);
+    snprintf(p, sizeof(p), "%s/com.example.game.old/junk", root);
+    CHECK(test_mkdirs(p) == 0);
+    replaced = -1;
+    CHECK(devd_game_swap(root, "com.example.game", stage2, &replaced,
+                         err, sizeof(err)) == 0);
+    CHECK(replaced == 1);
+    snprintf(p, sizeof(p), "%s/com.example.game/manifest.json", root);
+    f = fopen(p, "r");
+    CHECK(f != NULL);
+    if (f) {
+        char buf[64] = {0};
+        fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        CHECK(strstr(buf, "2.0.0") != NULL);
+    }
+    snprintf(p, sizeof(p), "%s/com.example.game.old", root);
+    CHECK(access(p, F_OK) != 0);
+    snprintf(p, sizeof(p), "%s/com.example.game.new", root);
+    CHECK(access(p, F_OK) != 0);
+
+    /* A missing stage leaves the current install intact. */
+    replaced = -1;
+    snprintf(p, sizeof(p), "%s/no-such-stage", base);
+    CHECK(devd_game_swap(root, "com.example.game", p, &replaced,
+                         err, sizeof(err)) != 0);
+    CHECK(replaced == 0);
+    snprintf(p, sizeof(p), "%s/com.example.game/manifest.json", root);
+    CHECK(access(p, R_OK) == 0);
+    snprintf(p, sizeof(p), "%s/com.example.game.new", root);
+    CHECK(access(p, F_OK) != 0);
+
+    /* Invalid id is rejected before touching anything. */
+    CHECK(devd_game_swap(root, "../evil", stage2, &replaced,
+                         err, sizeof(err)) != 0);
+
+    /* Saves directory is never touched. */
+    snprintf(p, sizeof(p), "%s/saves/com.example.game", base);
+    CHECK(test_mkdirs(p) == 0);
+    CHECK(access(p, F_OK) == 0);
+
+    free(saves);
+    char rm[PATH_MAX];
+    snprintf(rm, sizeof(rm), "%s", base);
+    CHECK(devd_remove_tree(rm) == 0);
+    CHECK(access(rm, F_OK) != 0);
 }
 
 static void
@@ -218,6 +451,57 @@ test_tar(void)
     fwrite(block, 1, 512, f);
     fclose(f);
     CHECK(devd_tar_extract(tar, dst) != 0);
+
+    /* Mode bits are preserved: executable stays 0755, regular stays 0644. */
+    {
+        char exe[PATH_MAX], reg[PATH_MAX];
+        struct stat st;
+        f = fopen(tar, "wb");
+        CHECK(f != NULL);
+        tar_header(block, "bin/game", '0', 0755, 2);
+        fwrite(block, 1, 512, f);
+        memset(block, 0, 512);
+        memcpy(block, "ok", 2);
+        fwrite(block, 1, 512, f);
+        tar_header(block, "assets/readme.txt", '0', 0644, 2);
+        fwrite(block, 1, 512, f);
+        memset(block, 0, 512);
+        memcpy(block, "hi", 2);
+        fwrite(block, 1, 512, f);
+        memset(block, 0, 512);
+        fwrite(block, 1, 512, f);
+        fclose(f);
+        char dst2[PATH_MAX];
+        snprintf(dst2, sizeof(dst2), "%s/out2", dir);
+        CHECK(devd_tar_extract(tar, dst2) == 0);
+        snprintf(exe, sizeof(exe), "%s/bin/game", dst2);
+        snprintf(reg, sizeof(reg), "%s/assets/readme.txt", dst2);
+        CHECK(stat(exe, &st) == 0 && (st.st_mode & 0777) == 0755);
+        CHECK(stat(reg, &st) == 0 && (st.st_mode & 0777) == 0644);
+        CHECK(devd_remove_tree(dst2) == 0);
+    }
+
+    /* Dot segments and leading ./ are rejected. */
+    {
+        const char *bad_names[] = {"./hello.txt", "a/../b", "a/./b", "a//b",
+                                   "/abs.txt", "a/"};
+        for (size_t i = 0; i < sizeof(bad_names) / sizeof(bad_names[0]); i++) {
+            char bad_dst[PATH_MAX];
+            f = fopen(tar, "wb");
+            CHECK(f != NULL);
+            tar_header(block, bad_names[i], '0', 0644, 2);
+            fwrite(block, 1, 512, f);
+            memset(block, 0, 512);
+            memcpy(block, "hi", 2);
+            fwrite(block, 1, 512, f);
+            memset(block, 0, 512);
+            fwrite(block, 1, 512, f);
+            fclose(f);
+            snprintf(bad_dst, sizeof(bad_dst), "%s/bad%zu", dir, i);
+            CHECK(devd_tar_extract(tar, bad_dst) != 0);
+            CHECK(devd_remove_tree(bad_dst) == 0);
+        }
+    }
 
     unlink(tar);
     rmdir(dst);
@@ -411,6 +695,8 @@ main(void)
     test_boot_state();
     test_paths();
     test_tar();
+    test_manifest_validate();
+    test_game_swap();
     test_device_id();
     test_metrics_parse();
     test_metrics_latest();

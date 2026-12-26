@@ -48,8 +48,47 @@ int    devd_upload_kind_valid(const char *kind);
 int    devd_upload_name_valid(const char *kind, const char *name);
 size_t devd_upload_limit(const char *kind);
 
-/* Strict ustar extraction: regular files and directories only. */
+/* Strict ustar extraction: regular files and directories only.
+ * Preserves executable bits (0755 if any x bit, else 0644; directories 0755)
+ * and rejects empty, '.', '..' and leading './' path segments. */
 int devd_tar_extract(const char *tar_path, const char *dst_dir);
+
+/* Sprint 94: dev game deploy helpers. */
+struct devd_manifest_info {
+    char id[128];
+    char name[128];
+    char version[64];
+    char executable[256];
+    char icon[256];
+};
+
+/* Relative safe file path: non-empty, length <= 255, no leading '/', no '\\',
+ * no control characters, and no empty, '.' or '..' path segments. */
+int devd_rel_path_valid(const char *rel);
+
+/* Validates a game manifest JSON for deployment. Returns NULL on success and
+ * fills out (pointer may be NULL); on failure returns a stable error code
+ * ("invalid_manifest", "id_mismatch", "unsafe_path", "arch_mismatch",
+ * "api_too_new") and writes a message into err. */
+const char *devd_manifest_validate(const char *json, const char *expected_id,
+                                   const char *device_arch, int max_api,
+                                   struct devd_manifest_info *out,
+                                   char *err, size_t errsz);
+
+/* Device architecture string for manifest checks ("x86_64" or "aarch64"). */
+const char *devd_device_arch(void);
+
+/* Removes a file or directory tree without following symlinks. Returns 0 on
+ * success or when the path does not exist. */
+int devd_remove_tree(const char *path);
+
+/* Atomically installs `stage_dir` as `<root>/<id>` using `.new`/`.old` swaps
+ * under `root` (same filesystem required). Never touches paths outside
+ * `<root>/<id>{,.new,.old}`. Returns 0 on success and sets *replaced when a
+ * previous install was swapped out; on failure returns -1 and writes a short
+ * message into err. */
+int devd_game_swap(const char *root, const char *id, const char *stage_dir,
+                   int *replaced, char *err, size_t errsz);
 
 /* Sprint 45: stable device identity for the discovery beacon.
  * Reads 16 lowercase hex characters from `path`, creating the file (and its

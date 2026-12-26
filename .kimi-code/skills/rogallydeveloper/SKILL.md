@@ -35,7 +35,7 @@ end of this file.
 
 The host tooling lives in **`playos-tools/tools/playos-dev/`**:
 
-- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench/update/reboot/display/config/games/slots/discover/targets/crashes/perf/stream/input/seq/test)
+- `playos_dev.py` — CLI (doctor/status/push/hotswap/deploy/shot/logs/restart/rollback/bench/update/reboot/display/config/games (list/launch/terminate/deploy)/slots/discover/targets/crashes/perf/stream/input/seq/test). `deploy` is the shell/compositor/overlay hot-swap; `games deploy` (Sprint 94) atomically installs a staged payload directory or ustar `.tar` to `/data/games/<id>`.
 - `playos_dev_mcp.py` — stdio MCP server (23 tools)
 
 Health check without the CLI:
@@ -112,6 +112,11 @@ python3 playos_dev.py --host $target status
 python3 playos_dev.py --host $target deploy \
   ../../../playos-refdistro/output/ally/target/usr/bin/playos-shell \
   --assets ../../../playos-refdistro/output/ally/target/usr/share/playos-shell/assets
+
+# S94: atomic game deploy (payload dir or ustar tar) — or use the SDK CLI:
+#   playos deploy . --host $target / playos run --profile device --host $target
+python3 playos_dev.py --host $target games deploy /tmp/game-payload --replace-running
+python3 playos_dev.py --host $target logs game:<id> -f
 
 # inspect, stream, measure, roll back
 python3 playos_dev.py --host $target shot --out /tmp/ally.png
@@ -195,7 +200,9 @@ Register the stdio server once (user-level config):
 ```
 
 The tools are `mcp__playos-ally__dev_doctor`, `dev_status`, `dev_deploy`, `dev_hotswap`,
-`dev_update`, `dev_reboot`, `dev_display`, `dev_config`, `dev_games`, `dev_slots`,
+`dev_update`, `dev_reboot`, `dev_display`, `dev_config`, `dev_games` (`action:
+list|launch|terminate|deploy`; deploy takes a payload dir/tar and `replace_running`),
+`dev_slots`,
 `dev_discover`, `dev_targets`, `dev_deploy_all`, `dev_input`, `dev_test`,
 `dev_screenshot`, `dev_logs`, `dev_restart`, `dev_rollback`, `dev_bench`,
 `dev_crashes`, `dev_perf`, `dev_stream`. Edits apply to new sessions; verify with `/mcp`.

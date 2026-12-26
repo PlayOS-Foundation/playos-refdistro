@@ -24,15 +24,15 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=09252bfaab42b4c9683e9bd61f1816c7d61e4811  # S90 SDK truth + S97/S98 results + S99 readiness + S114 close-out
-PLAYOS_PLATFORM_API_COMMIT=5e75150a27ebace31874490f51bfbf4c9db434bd  # S112 cloud API + S97 evdev reopen + S98 probe refinement; 0.7.0
-PLAYOS_RUNTIME_COMMIT=c04ae094abf6570e5661219b67491e893b1f7f8a  # S102 store + S98 hwpolicy + S114 dev/network wrappers
-PLAYOS_INIT_COMMIT=694b577ce9da642d604504ae9aedb5da7fa75093  # S97 resume + S98 hwpolicy + S114 dev services/network recovery
+PLAYOS_SPEC_COMMIT=c94295cbb4fa6503deef8155a637a09aabdad48c  # S99 Bluetooth done + ADR-0025 + S114 close-out
+PLAYOS_PLATFORM_API_COMMIT=58e64e38d25b578f4519c7473685399d68d9694b  # S112 cloud API + S97/S98 + S99 wireless.bluetooth hci probe; 0.7.0
+PLAYOS_RUNTIME_COMMIT=38561ee209d6c3517ce494122e79db3499716302  # S102 store + S98/S114 wrappers + S99 BT wrappers
+PLAYOS_INIT_COMMIT=0947e44cfa2a811f3ae77e8a15e654f09291c801  # S97/S98 + S114 dev/network recovery + S99 private dbus/BlueZ/BT relay
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
-PLAYOS_SHELL_COMMIT=ee9a58c69ad4c6ad585c106f32c355c466878fe2  # S113 cloud UI + S98 hwpolicy + S114 Developer screen/scroll/Network restart
+PLAYOS_SHELL_COMMIT=a014be05fdc1ae603b0d0605c45ecbcddd502797  # S113 cloud UI + S98 + S114 + S99 Settings Input Bluetooth UI
 PLAYOS_SAMPLES_COMMIT=3e4bb7612f1247b2b5a89a9bdbf37baaa7b194eb  # S112 cloud-demo sample
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
-PLAYOS_REFERENCE_DEVICES_COMMIT=7c13810a5c282293df92d08918c7af7a76e0eb52  # S86 profiles + S96 Ally sysfs + S98 hardware capabilities
+PLAYOS_REFERENCE_DEVICES_COMMIT=88a92f3489b39976bf6ffa6a2e136b87a734afc2  # S86/S96/S98 + S99 wireless.bluetooth capability
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=e11c50a99a24a50be0719d957e75f72462850455  # S112 daemon cloud base_url + trusted ServiceTicket
 

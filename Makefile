@@ -48,7 +48,7 @@ SCRIPTS_DIR := $(CURDIR)/scripts
 # the morning through three image builds (S48).
 PLAYOS_LOCAL_PACKAGES := playos-init playos-runtime playos-compositor playos-shell \
 	playos-platform-api playos-raylib playos-raylib-gl43 playos-overlay playos-installer playos-samples \
-	playos-devd playos-net playos-recovery playos-lvgl playos-boot playos-account \
+	playos-devd playos-net playos-bt playos-recovery playos-lvgl playos-boot playos-account \
 	playos-device-profile
 
 # Source shared logging (if present)

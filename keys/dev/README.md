@@ -18,6 +18,12 @@ signing must not be able to sign an OS image (Sprint 23, decision 2). Generate i
 `scripts/gen-update-key.sh` (it refuses to overwrite) and then
 `scripts/embed-update-key.sh` to refresh the public half compiled into init.
 
+**`.gpk` packages (Sprint 93)** reuse the manifest dev key: `playos pkg package --key
+playos-refdistro/keys/dev/manifest-key.sec` produces packages that `playos pkg verify`
+accepts with the default embedded dev public key (`game_key.h` / `manifest-key.pub`).
+Store catalog keys (`store.key.sec` / `store.key.pub`) are separate and generated per
+store with `playos store keygen`/`store init`; see `playos-tools/docs/packaging.md`.
+
 Regenerate (dev keys only):
 
 ```sh

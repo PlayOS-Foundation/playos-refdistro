@@ -24,15 +24,15 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=2b90ad20a29df8273f5f8404244c9a9c8494ce8c  # S90 SDK truth + S97 resume recovery result
-PLAYOS_PLATFORM_API_COMMIT=4d14d437c376989fedb66d244a75988295b83fb9  # S112 cloud API + S97 evdev reopen; 0.7.0
-PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
-PLAYOS_INIT_COMMIT=3e43a6ed53669094cc56b5998c374baa967dff33  # S97 health-driven post-resume DHCP recovery + suspend logging + S96 platform_profile
+PLAYOS_SPEC_COMMIT=ddf7346831a1ebf9cd306b2ec663b3778bf65d50  # S98 hardware-policy contract + readiness decisions
+PLAYOS_PLATFORM_API_COMMIT=5e75150a27ebace31874490f51bfbf4c9db434bd  # S112 cloud API + S97 evdev reopen + S98 probe refinement; 0.7.0
+PLAYOS_RUNTIME_COMMIT=05004cd5abdddad2ea0af58871c74adc77cbd170  # S102 libplayos-store + S98 SetHardwarePolicy wrapper
+PLAYOS_INIT_COMMIT=1aa47723e8df0b8b773b074cbb12037aa2d18654  # S97 resume recovery + S98 hardware policy + SetHardwarePolicy IPC
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
-PLAYOS_SHELL_COMMIT=f469c26a0cf728494a9b71fd4ae7c98024b921ce  # S113 cloud UI + S97 evdev reopen
+PLAYOS_SHELL_COMMIT=cc595a86ea4c17ad80c9c9a6ce34d67a943c47f6  # S113 cloud UI + S97 resume fixes + S98 hardware policy settings
 PLAYOS_SAMPLES_COMMIT=3e4bb7612f1247b2b5a89a9bdbf37baaa7b194eb  # S112 cloud-demo sample
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
-PLAYOS_REFERENCE_DEVICES_COMMIT=0e592217ffcb24ad21046246126606962493a797  # S86 profiles + S96 Ally sysfs contract
+PLAYOS_REFERENCE_DEVICES_COMMIT=7c13810a5c282293df92d08918c7af7a76e0eb52  # S86 profiles + S96 Ally sysfs + S98 hardware capabilities
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=e11c50a99a24a50be0719d957e75f72462850455  # S112 daemon cloud base_url + trusted ServiceTicket
 

@@ -36,6 +36,12 @@ lock_value() {
 # 2026-12-14 device finding).
 mkdir -p "$TARGET_DIR/EFI"
 
+# Sprint 99: BlueZ and dbus ship SysV init scripts that would start a system
+# bus or a second bluetoothd. PlayOS init owns both on a private socket
+# (ADR-0025); the scripts must never exist in the image.
+rm -f "$TARGET_DIR/etc/init.d/S30dbus-daemon" \
+      "$TARGET_DIR/etc/init.d/S40bluetoothd"
+
 mkdir -p "$TARGET_DIR/etc/playos"
 {
     printf 'PLAYOS_VERSION=%s\n' "$VERSION"

@@ -66,6 +66,9 @@ BR2_PACKAGE_LINUX_FIRMWARE_AMD_UCODE=y
 # AMD RZ616 (the Ally's internal Wi-Fi) is a rebranded MediaTek MT7922:
 # mt7921e requests WIFI_MT7922_patch_mcu_1_1_hdr.bin + WIFI_RAM_CODE_MT7922_1.bin
 BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7922=y
+# Sprint 99: MT7922 Bluetooth firmware (BT_RAM_CODE_MT7922_1_1_hdr.bin).
+# The Wi-Fi blob above does not cover the Bluetooth half of the radio.
+BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7922_BT=y
 
 # ── Packages — Graphics stack ────────────────────────────────────
 BR2_PACKAGE_MESA3D=y
@@ -148,6 +151,26 @@ BR2_PACKAGE_WPA_SUPPLICANT_WPA_CLIENT_SO=y
 BR2_PACKAGE_WIRELESS_REGDB=y
 # The bridge daemon that owns wpa_supplicant and serves the control plane.
 BR2_PACKAGE_PLAYOS_NET=y
+
+# ── Packages — Bluetooth (Sprint 99) ──────────────────────────────
+# Minimal BlueZ (HID/HOG only; no audio, OBEX, tools or networking plugins) on
+# a private trusted-only dbus-daemon (ADR-0025). playos-bt is the trusted
+# bridge; games cannot reach the bus or the bridge.
+BR2_PACKAGE_BLUEZ5_UTILS=y
+BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID=y
+# BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HOG is selected by PLUGINS_HID.
+# BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_NETWORK is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_AUDIO is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_MIDI is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_NFC is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_MESH is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_SIXAXIS is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_OBEX is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_CLIENT is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_MONITOR is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_TOOLS is not set
+# BR2_PACKAGE_BLUEZ5_UTILS_EXPERIMENTAL is not set
+BR2_PACKAGE_PLAYOS_BT=y
 
 # ── Host utilities ────────────────────────────────────────────────
 BR2_PACKAGE_HOST_DOSFSTOOLS=y

@@ -1,0 +1,11 @@
+config BR2_PACKAGE_PLAYOS_BT
+	bool "playos-bt"
+	depends on BR2_PACKAGE_DBUS
+	depends on BR2_PACKAGE_BLUEZ5_UTILS
+	help
+	  PlayOS Bluetooth bridge daemon (Sprint 99, ADR-0025).
+
+	  Talks to BlueZ on the private trusted D-Bus and exposes adapter
+	  status, power, bounded discovery, pairing, connect/disconnect and
+	  forget over the trusted control protocol on
+	  /run/playos/bt/bridge.sock. Games cannot reach it.

@@ -6,7 +6,7 @@ This repository is the **reference distribution** — the Buildroot `br2-externa
 
 ## Agent skills
 
-Repository-local skills live in `.kimi-code/skills/` (with user-scope shims in `~/.kimi-code/skills/`). Start with `playos-build-release/SKILL.md` for the distribution build, validation, pin-update and tag/release loop; `ally-images`, `rogallydeveloper` and `playos-raylib` cover Ally media/flashing, the on-device dev loop and game builds.
+Repository-local skills live in `.kimi-code/skills/` (with user-scope shims in `~/.kimi-code/skills/`). Start with `playos-build-release/SKILL.md` for the distribution build, validation, pin-update and tag/release loop; `playos-sdk` is the generic SDK guide/routing (layered layout, export, profiles, raw GL/Vulkan, SDL3/Meson, `playos_sdl`, cloud services); `playos-raylib`, `ally-images` and `rogallydeveloper` cover raylib game builds, Ally media/flashing and the on-device dev loop.
 
 ## Specification Reference
 

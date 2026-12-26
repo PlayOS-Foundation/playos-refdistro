@@ -10,15 +10,20 @@ arguments:
 `~/playos-games/` and say which one you chose. The SDK is self-contained: the project does
 **not** need to live inside the PlayOS workspace.
 
-This is the canonical procedure for writing a Raylib 6.0 program against the PlayOS SDK.
-The reference implementation it is derived from is `playos-samples/sdk-reference/`; read it
-when you need a second example or the exact evidence shape for all three profiles.
+This is the canonical procedure for writing a Raylib 6.0 program against the PlayOS SDK
+(current layered Sprint-57+ layout: raylib lives under `sdk/frameworks/raylib/`). The
+reference implementation is `playos-samples/sdk-reference/`; read it when you need a second
+example or the exact evidence shape for all three profiles.
+
+For SDL3/Meson projects, raw GL/Vulkan, cloud services (leaderboards/achievements), or the
+SDK layout/export itself, use the generic `playos-sdk` skill instead. For Ally deployment
+mechanics see `rogallydeveloper`; for distribution/image builds see `playos-build-release`.
 
 ## 0. The three profiles — one source, three builds
 
 | Profile | Toolchain | Raylib backend | libplayos | Use |
 |---|---|---|---|---|
-| `device` | musl cross | `PLATFORM_PLAYOS` (Wayland/EGL, **GLES 3.0**) | real evdev | the shippable `bin/game` |
+| `device` | musl cross | `PLATFORM_PLAYOS` (Wayland/EGL, **GLES 3.0** ES3 default, or desktop **GL 4.3 core** with `PLAYOS_RAYLIB_VARIANT=gl43`) | real evdev | the shippable `bin/game` |
 | `desktop` | host gcc | upstream desktop backend (**GL 3.3 core**) | stub shim | fast iteration in a window |
 | `emulator` | musl cross | same as `device` | same as `device` | the device binary inside QEMU |
 
@@ -31,8 +36,13 @@ A glibc binary cannot run on the device.
 export PLAYOS_SDK=/home/nikmes/playos/playos-tools/sdk
 
 test -x "$PLAYOS_SDK/toolchain/bin/x86_64-buildroot-linux-musl-gcc" || echo "SDK toolchain missing"
-ls "$PLAYOS_SDK/include/raylib.h" "$PLAYOS_SDK/lib/libraylib.so" \
-   "$PLAYOS_SDK/desktop/raylib/lib/libraylib.so" "$PLAYOS_SDK/desktop/install/lib/libplayos.so"
+ls "$PLAYOS_SDK/frameworks/raylib/include/raylib.h" \
+   "$PLAYOS_SDK/frameworks/raylib/lib/libraylib.so" \
+   "$PLAYOS_SDK/frameworks/raylib/lib/libraylib-gl43.so" \
+   "$PLAYOS_SDK/frameworks/raylib/desktop/lib/libraylib.so" \
+   "$PLAYOS_SDK/desktop/install/lib/libplayos.so" \
+   "$PLAYOS_SDK/pkgconfig/playos.pc" \
+   "$PLAYOS_SDK/frameworks/raylib/pkgconfig/raylib-playos.pc"
 ```
 
 If any artifact is missing or older than the image you are targeting, regenerate the SDK
@@ -44,26 +54,30 @@ scripts/export-sdk.sh output/ally
 ```
 
 `PLAYOS_SDK` must be exported for every build script and for the CMake toolchain file.
+The generated SDK payload (`toolchain/`, `include/`, `lib/`, `desktop/`, `frameworks/`,
+`share/`) is gitignored and may contain stale files; re-run `export-sdk.sh` rather than
+hand-editing it.
 
 ## 2. Scaffold
 
-Copy the runnable template, then rename the project and its manifest id:
+Copy the canonical raylib starter template, then rename the project and its manifest id:
 
 ```sh
-SKILL=/home/nikmes/playos/playos-refdistro/.kimi-code/skills/playos-raylib
+TEMPLATE=/home/nikmes/playos/playos-tools/templates/raylib-game
 PROJECT="$HOME/playos-games/my-playos-game"   # replace with the requested path
 mkdir -p "$(dirname "$PROJECT")"
-[ -e "$PROJECT" ] || cp -a "$SKILL/templates" "$PROJECT"
+[ -e "$PROJECT" ] || cp -a "$TEMPLATE" "$PROJECT"
 ```
 
-Layout:
+Layout (all files come from the canonical template):
 
 ```text
 <project>/
 ├── CMakeLists.txt          # same file works for all three profiles
 ├── manifest.json           # id, name, version, executable, api_version, ...
 ├── src/main.c              # the program
-├── assets/                 # optional: icon.png, textures, fonts
+├── assets/icon.png         # icon and other assets
+├── README.md
 └── resources/              # optional: shaders, models, audio, data
 ```
 
@@ -84,14 +98,18 @@ Required fields:
   "architecture": "x86_64",
   "controllers": true,
   "network": false,
-  "description": "One sentence shown in the library."
+  "description": "One sentence shown in the library.",
+  "icon": "assets/icon.png"
 }
 ```
 
 - `executable` is relative to the game directory. Keep `bin/game`.
 - `api_version` must be `<= PLAYOS_API_VERSION` (currently `1`).
-- Add `"icon": "assets/icon.png"` only when you ship `assets/icon.png`.
+- `icon` points at a shipped PNG (the template ships `assets/icon.png`).
 - `network` stays `false`: there is no network path for games in the MVP.
+- Optional `leaderboards`/`achievements` arrays are validated by
+  `python3 "$PLAYOS_SDK/scripts/validate-manifest.py" manifest.json .` (see the
+  `playos-sdk` skill and `playos-tools/docs/cloud-services.md`).
 
 ## 3. Source contract — encode these invariants
 
@@ -130,17 +148,22 @@ The template already does all of this. Keep them when you replace its body.
 ```sh
 cd "$PROJECT"
 
-# Device (musl) — shippable artifact
+# Device (musl) — shippable artifact, ES3 default (raylib-playos.pc)
 "$PLAYOS_SDK/scripts/build-device.sh" . build-device
 file build-device/bin/game      # interpreter must be ld-musl-x86_64.so.1
 
+# Optional: device GL 4.3 core variant (raylib-playos-gl43.pc, libraylib-gl43.so.600)
+"$PLAYOS_SDK/scripts/build-device.sh" . build-gl43 -DPLAYOS_RAYLIB_VARIANT=gl43
+
 # Desktop (native window) — same source, host toolchain
 "$PLAYOS_SDK/scripts/build-desktop.sh" . build-desktop
-file build-desktop/bin/game     # glibc, links the SDK's libraylib/libplayos
+file build-desktop/bin/game     # glibc, links the SDK's raylib framework + libplayos shim
 ```
 
-The scripts run CMake for you; you do not need to configure by hand. Build output stays in
-`build-device/` and `build-desktop/` — never commit them.
+The script runs CMake for you; you do not need to configure by hand. Build output stays in
+`build-device/` and `build-desktop/` — never commit them. `"$PLAYOS_SDK/scripts/validate-templates.sh"`
+builds all four canonical templates (including `raylib-game` ES3/GL43/desktop) as an SDK
+sanity check.
 
 ## 5. Run and iterate
 
@@ -174,7 +197,9 @@ to pass a real pad through. Input fidelity remains a human check.
 Without KVM access QEMU falls back to TCG: the default 90 s timeout can expire before
 autostart, so pass `--timeout 150` (or more) and `--keep` to inspect the serial log.
 
-**Device** — use the `rogallydeveloper` skill and its SDK-game recipe. The short form:
+**Device** — use the `rogallydeveloper` skill and its SDK-game recipe. The current dev-only
+workaround (a manual `tar | ssh` install) is below; the planned atomic
+`playos-dev games deploy` loop arrives in Sprint 94 (not implemented yet). The short form:
 
 ```sh
 ALLY=<ally-ip>   # from the rogallydeveloper skill; Settings → Network on the device
@@ -236,7 +261,8 @@ inside `images/rootfs.squashfs`; Buildroot sometimes ships a stale one (see the
 | Keyboard/mouse | desktop only | the PlayOS backend intentionally ignores them |
 | Screenshots via `TakeScreenshot()` | yes, with a cache path | cwd is read-only; pass an absolute path under `playos_storage_get_cache_path()` |
 | Networking | no | no game network path in the MVP |
-| Custom shaders | yes, with variants | device is GLSL ES 3.00, desktop is GLSL 330 |
+| Custom shaders | yes, with variants | device ES3 build is GLSL ES 3.00 (translates `#version 330`), GL43 build is native desktop GLSL, desktop is GLSL 330 |
+| Cloud leaderboards/achievements | yes (linked profiles) | local-first `playos_cloud.h`; manifest `leaderboards`/`achievements`; see `playos-sdk` |
 
 Audio rules: one process owns the ALSA PCM at a time (ADR-0007). Call
 `InitAudioDevice()` after `InitWindow()`, stop or pause streams on `BACKGROUND`/`SUSPEND`,
@@ -245,9 +271,12 @@ controls the system master volume; it is not a streaming API.
 
 ## 8. Custom shaders: two variants, one loader
 
-The device raylib is built with `OPENGL_VERSION "ES 3.0"`; the desktop raylib uses raylib's
-default OpenGL 3.3 **core** context. A `#version 300 es` shader fails on desktop, and a
-`#version 330` shader fails on device. Ship both and fall back:
+The device ES3 raylib is built with `OPENGL_VERSION "ES 3.0"` (the S54 compat layer
+translates `#version 330` shaders to ES 3.00 automatically, and native `#version 300 es`
+shaders pass through unchanged); the optional GL43 device variant and the desktop raylib use
+desktop OpenGL 3.3/4.3 core contexts. A `#version 300 es` shader fails on desktop, and a
+`#version 330` shader fails on device without translation. Shipping both with a fallback is
+the most portable option:
 
 ```c
 static Shader load_portable_shader(const char *name)
@@ -277,21 +306,23 @@ static Shader load_portable_shader(const char *name)
 | Symptom | Cause | Fix |
 |---|---|---|
 | `error: PLAYOS_SDK must point...` | env not exported | `export PLAYOS_SDK=...` in the same shell |
+| `raylib.h not found` / stale paths | SDK not exported (or pre-S57 layout assumptions) | re-run `playos-refdistro/scripts/export-sdk.sh output/ally`; headers are in `sdk/frameworks/raylib/include` |
 | device binary runs on host / `not found` on device | built with host gcc | rebuild with `build-device.sh`; check `file` says `ld-musl-x86_64.so.1` |
 | desktop window fails to open | no `DISPLAY`/`WAYLAND_DISPLAY` | run in a graphical session; rebuild the desktop raylib with Wayland support if needed |
 | shader fails only on desktop | `#version 300 es` | ship a `#version 330` variant and use `IsShaderValid` fallback |
-| shader fails only on device | `#version 330` / no precision | ship the ES 3.00 variant with `precision mediump float;` |
+| shader fails only on device | `#version 330` rejected / no precision | ship the ES 3.00 variant with `precision mediump float;` (or use the GL43 variant with desktop GLSL) |
 | assets load on desktop, not on device | relative path resolved outside the game dir | keep assets under the project and run the desktop binary from the project root |
 | `cannot open file` for saves | writing into the game dir | use `playos_storage_get_saves_path()` / `_get_cache_path()` |
 | game disappears after the overlay opens | backgrounded path skipped `EndDrawing()` | draw and `EndDrawing()` before sleeping |
 | `game executable not runnable` on launch | manifest `executable` wrong or tar missing `bin/game` | keep `"executable": "bin/game"`; verify the staged tree |
-| game missing from the library | manifest invalid or `id` != directory name | the shell requires the directory name to equal `id` |
+| game missing from the library | manifest invalid or `id` != directory name | the shell requires the directory name to equal `id`; validate with `validate-manifest.py` |
 | black/hung session after a failed launch | G-027: first-frame rule | ensure the program presents a frame; recover by reboot if the compositor is stuck |
 | ALSA busy / no sound | another process owns the PCM | stop the other audio owner; close the device on exit |
 
 ## 10. Done checklist
 
 - [ ] `manifest.json` id/name/version/description edited; `id` will be the directory name.
+- [ ] `validate-manifest.py` passes on the manifest.
 - [ ] Device build succeeds and `file` reports the musl interpreter.
 - [ ] Desktop build succeeds; the program runs in a window from the project root.
 - [ ] Emulator run exits 0 (if an emulator image is available).

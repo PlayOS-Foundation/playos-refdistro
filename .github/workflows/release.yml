@@ -223,7 +223,7 @@ jobs:
       - name: Build standalone SDK bundle
         run: |
           bash scripts/export-sdk-bundle.sh \
-            --target output/ally-production \
+            --target ally-production \
             --out output/release \
             --tools-dir .playos-tools \
             --samples-dir src/playos-samples

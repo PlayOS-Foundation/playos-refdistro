@@ -352,7 +352,6 @@ if strip_bin is None:
     strip_bin = shutil.which("strip")
 
 elfs = []
-archives = []
 for p in (stage / "sdk" / "toolchain").rglob("*"):
     if p.is_symlink() or not p.is_file():
         continue
@@ -363,18 +362,18 @@ for p in (stage / "sdk" / "toolchain").rglob("*"):
         continue
     if magic[:4] == b"\x7fELF":
         elfs.append(p)
-    elif magic[:8] == b"!<arch>\n":
-        archives.append(p)
+# Static archives (.a) are deliberately not stripped: GNU strip rewrites archive
+# member timestamps with the current time, breaking deterministic bundles. Archives
+# are handled by the in-place same-length path scrub below instead.
 strip_count = 0
 if strip_bin:
-    for group in (elfs, archives):
-        for i in range(0, len(group), 80):
-            chunk = group[i:i + 80]
-            res = subprocess.run([strip_bin, "--strip-debug"] + [str(x) for x in chunk],
-                                 stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL)
-            if res.returncode == 0:
-                strip_count += len(chunk)
+    for i in range(0, len(elfs), 80):
+        chunk = elfs[i:i + 80]
+        res = subprocess.run([strip_bin, "--strip-debug"] + [str(x) for x in chunk],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        if res.returncode == 0:
+            strip_count += len(chunk)
 
 # 4. Rewrite/neutralize host build paths (text and binaries).
 prefixes = []
@@ -403,8 +402,8 @@ for p in list(stage.rglob("*")):
         continue
     if not any(pb in data for pb, _ in pref_bytes):
         continue
-    is_elf = data[:4] == b"\x7fELF"
-    if is_elf:
+    is_binary = data[:4] == b"\x7fELF" or data[:8] == b"!<arch>\n"
+    if is_binary:
         rewritten_binary += 1
         for pb, text in pref_bytes:
             if pb in data:

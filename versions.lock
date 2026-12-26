@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=02f81d1e4d5e0fdac069c855b0d541720ad86720  # S113 shell cloud services UI close-out
+PLAYOS_SPEC_COMMIT=adfcc239a8bae38c09998b54cca2edf46f95a1a7  # S97 Ally suspend/S0i3 close-out
 PLAYOS_PLATFORM_API_COMMIT=d924b293176e28ab7221965853dc6e31829744a8  # S112 cloud services API (playos_cloud.h, local-first queue, libcurl); 0.7.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
 PLAYOS_INIT_COMMIT=5d0d2d39f4220c49e4dceaa35c5d957ec2481a7c  # S97 s2idle suspend logging + post-resume dhcpcd restart + S96 platform_profile writer

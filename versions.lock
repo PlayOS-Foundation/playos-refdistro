@@ -24,13 +24,13 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=f5c768f639980e45214d166ec70da2c26ca3a9ef  # S116 Lucide all-screen pack + S115 final + S100 DRM panic + S99 Bluetooth + ADR-0025
+PLAYOS_SPEC_COMMIT=96d01c01f99bd770b13dceb0b7becb5543d329bd  # S90 SDK truth/docs/skills + checker/CI
 PLAYOS_PLATFORM_API_COMMIT=58e64e38d25b578f4519c7473685399d68d9694b  # S112 cloud API + S97/S98 + S99 wireless.bluetooth hci probe; 0.7.0
 PLAYOS_RUNTIME_COMMIT=38561ee209d6c3517ce494122e79db3499716302  # S102 store + S98/S114 wrappers + S99 BT wrappers
 PLAYOS_INIT_COMMIT=0947e44cfa2a811f3ae77e8a15e654f09291c801  # S97/S98 + S114 dev/network recovery + S99 private dbus/BlueZ/BT relay
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
 PLAYOS_SHELL_COMMIT=929f0f48809ed9656c1ec112d90b9294b9381a76  # S113/S98/S114 + S115 + S116 Lucide icon pack (all screens)
-PLAYOS_SAMPLES_COMMIT=3e4bb7612f1247b2b5a89a9bdbf37baaa7b194eb  # S112 cloud-demo sample
+PLAYOS_SAMPLES_COMMIT=f90da922279b7a62fa02d32e2d21f7af47d80aab  # S90 sdk-reference/cloud-demo docs refresh
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices

@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=adfcc239a8bae38c09998b54cca2edf46f95a1a7  # S97 Ally suspend/S0i3 close-out
+PLAYOS_SPEC_COMMIT=79ad655c044a4c403463211f151ae3f2252a90d4  # S97 Ally suspend/S0i3 close-out
 PLAYOS_PLATFORM_API_COMMIT=4d14d437c376989fedb66d244a75988295b83fb9  # S112 cloud API + S97 evdev reopen; 0.7.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
 PLAYOS_INIT_COMMIT=a2420c95f1a0bc9bf2c1ab82d0597b86e2541d9e  # S97 s2idle suspend logging + post-resume network stack restart + S96 platform_profile writer

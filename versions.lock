@@ -24,12 +24,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=1fb9bde35b15f91e72cfc927d5600ef8573c7ee6  # S90 SDK truth + S97/S98 results + S99 readiness + S114 Developer Companion sprint
+PLAYOS_SPEC_COMMIT=fedfca2364a5cb06caf3c81eb452c7990c90f45f  # S90 SDK truth + S97/S98 results + S99 readiness + S114 Dev Companion contract
 PLAYOS_PLATFORM_API_COMMIT=5e75150a27ebace31874490f51bfbf4c9db434bd  # S112 cloud API + S97 evdev reopen + S98 probe refinement; 0.7.0
-PLAYOS_RUNTIME_COMMIT=05004cd5abdddad2ea0af58871c74adc77cbd170  # S102 libplayos-store + S98 SetHardwarePolicy wrapper
-PLAYOS_INIT_COMMIT=1aa47723e8df0b8b773b074cbb12037aa2d18654  # S97 resume recovery + S98 hardware policy + SetHardwarePolicy IPC
+PLAYOS_RUNTIME_COMMIT=41252f1bc8b204521e3001bf3babd53a13be69be  # S102 store + S98 hwpolicy + S114 dev wrappers
+PLAYOS_INIT_COMMIT=eb54642fa239b02e434666297a5d5c860e61637d  # S97 resume recovery + S98 hardware policy + S114 dev services/network recovery
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
-PLAYOS_SHELL_COMMIT=cc595a86ea4c17ad80c9c9a6ce34d67a943c47f6  # S113 cloud UI + S97 resume fixes + S98 hardware policy settings
+PLAYOS_SHELL_COMMIT=8e2be04915ddb26d0836e9eb3d3d0e56b15291d1  # S113 cloud UI + S98 hwpolicy + S114 Developer Companion
 PLAYOS_SAMPLES_COMMIT=3e4bb7612f1247b2b5a89a9bdbf37baaa7b194eb  # S112 cloud-demo sample
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=7c13810a5c282293df92d08918c7af7a76e0eb52  # S86 profiles + S96 Ally sysfs + S98 hardware capabilities

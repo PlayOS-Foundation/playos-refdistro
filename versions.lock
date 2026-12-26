@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=96d01c01f99bd770b13dceb0b7becb5543d329bd  # S90 SDK truth/docs/skills + checker/CI
+PLAYOS_SPEC_COMMIT=ab4078823e940833272dcd39c1d03061539d9717  # S90 SDK truth/docs/skills + checker/CI
 PLAYOS_PLATFORM_API_COMMIT=58e64e38d25b578f4519c7473685399d68d9694b  # S112 cloud API + S97/S98 + S99 wireless.bluetooth hci probe; 0.7.0
 PLAYOS_RUNTIME_COMMIT=38561ee209d6c3517ce494122e79db3499716302  # S102 store + S98/S114 wrappers + S99 BT wrappers
 PLAYOS_INIT_COMMIT=0947e44cfa2a811f3ae77e8a15e654f09291c801  # S97/S98 + S114 dev/network recovery + S99 private dbus/BlueZ/BT relay

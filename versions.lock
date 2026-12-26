@@ -24,10 +24,10 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=5cb4c24a7ca031bac42f72167e898b6cce4f43f2  # S90 SDK truth sprint refresh
+PLAYOS_SPEC_COMMIT=2b90ad20a29df8273f5f8404244c9a9c8494ce8c  # S90 SDK truth + S97 resume recovery result
 PLAYOS_PLATFORM_API_COMMIT=4d14d437c376989fedb66d244a75988295b83fb9  # S112 cloud API + S97 evdev reopen; 0.7.0
 PLAYOS_RUNTIME_COMMIT=5172cb5566e54a75d10f96e695090a3b52924cd9  # S102 libplayos-store
-PLAYOS_INIT_COMMIT=a2420c95f1a0bc9bf2c1ab82d0597b86e2541d9e  # S97 s2idle suspend logging + post-resume network stack restart + S96 platform_profile writer
+PLAYOS_INIT_COMMIT=3e43a6ed53669094cc56b5998c374baa967dff33  # S97 health-driven post-resume DHCP recovery + suspend logging + S96 platform_profile
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
 PLAYOS_SHELL_COMMIT=f469c26a0cf728494a9b71fd4ae7c98024b921ce  # S113 cloud UI + S97 evdev reopen
 PLAYOS_SAMPLES_COMMIT=3e4bb7612f1247b2b5a89a9bdbf37baaa7b194eb  # S112 cloud-demo sample

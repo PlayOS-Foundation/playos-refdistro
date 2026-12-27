@@ -642,6 +642,27 @@ devd_remove_tree(const char *path)
 }
 
 int
+devd_stage_cleanup(const char *staging_root, const char *payload_path)
+{
+    if (!staging_root || !payload_path)
+        return -1;
+    size_t rlen = strlen(staging_root);
+    if (rlen == 0 || staging_root[rlen - 1] != '/')
+        return -1;
+    char parent[PATH_MAX];
+    if (snprintf(parent, sizeof(parent), "%s", payload_path) >=
+        (int)sizeof(parent))
+        return -1;
+    char *slash = strrchr(parent, '/');
+    if (!slash || slash == parent)
+        return -1;
+    *slash = '\0';
+    if (strncmp(parent, staging_root, rlen) != 0 || parent[rlen] == '\0')
+        return -1;
+    return devd_remove_tree(parent);
+}
+
+int
 devd_game_swap(const char *root, const char *id, const char *stage_dir,
                int *replaced, char *err, size_t errsz)
 {
@@ -3722,6 +3743,7 @@ op_games_deploy(client_t *c, int id, cJSON *args)
 
     char *manifest = NULL;
     if (game_read_manifest(full, &manifest) != 0) {
+        (void)devd_stage_cleanup("/data/devd/staging/", full);
         send_error(c, id, "invalid_manifest", "manifest.json missing or unreadable");
         return;
     }
@@ -3732,6 +3754,7 @@ op_games_deploy(client_t *c, int id, cJSON *args)
                                                sizeof(merr));
     free(manifest);
     if (code) {
+        (void)devd_stage_cleanup("/data/devd/staging/", full);
         send_error(c, id, code, merr);
         return;
     }
@@ -3739,6 +3762,7 @@ op_games_deploy(client_t *c, int id, cJSON *args)
     char exepath[PATH_MAX];
     if (devd_path_join(full, mi.executable, exepath, sizeof(exepath)) != 0 ||
         lstat(exepath, &st) != 0 || !S_ISREG(st.st_mode)) {
+        (void)devd_stage_cleanup("/data/devd/staging/", full);
         send_error(c, id, "missing_executable",
                    "manifest executable not found in payload");
         return;
@@ -3747,6 +3771,7 @@ op_games_deploy(client_t *c, int id, cJSON *args)
         char iconpath[PATH_MAX];
         if (devd_path_join(full, mi.icon, iconpath, sizeof(iconpath)) != 0 ||
             lstat(iconpath, &st) != 0 || !S_ISREG(st.st_mode)) {
+            (void)devd_stage_cleanup("/data/devd/staging/", full);
             send_error(c, id, "invalid_manifest", "manifest icon not found in payload");
             return;
         }
@@ -3755,12 +3780,14 @@ op_games_deploy(client_t *c, int id, cJSON *args)
     int files = 0;
     unsigned long long bytes = 0;
     if (tree_scan_regular(full, &files, &bytes) != 0) {
+        (void)devd_stage_cleanup("/data/devd/staging/", full);
         send_error(c, id, "denied", "payload contains unsupported file types");
         return;
     }
 
     if (find_game_pid(gid) > 0) {
         if (!replace_running) {
+            (void)devd_stage_cleanup("/data/devd/staging/", full);
             send_error(c, id, "game_running", "game is running (use replace_running)");
             return;
         }
@@ -3771,12 +3798,14 @@ op_games_deploy(client_t *c, int id, cJSON *args)
             waited += 100;
         }
         if (find_game_pid(gid) > 0) {
+            (void)devd_stage_cleanup("/data/devd/staging/", full);
             send_error(c, id, "game_running", "game did not terminate");
             return;
         }
     }
 
     if (chmod(exepath, 0755) != 0) {
+        (void)devd_stage_cleanup("/data/devd/staging/", full);
         send_error(c, id, "io_error", "cannot mark executable");
         return;
     }

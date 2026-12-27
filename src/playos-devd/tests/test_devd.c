@@ -409,6 +409,38 @@ test_game_swap(void)
 }
 
 static void
+test_stage_cleanup(void)
+{
+    char tmpl[] = "/tmp/devd-stage-XXXXXX";
+    char *base = mkdtemp(tmpl);
+    char root[PATH_MAX], payload[PATH_MAX], other[PATH_MAX];
+    CHECK(base != NULL);
+    if (!base)
+        return;
+    snprintf(root, sizeof(root), "%s/staging/", base);
+    CHECK(test_mkdirs(root) == 0);
+    snprintf(payload, sizeof(payload), "%su-1/game", root);
+    CHECK(test_mkdirs(payload) == 0);
+    CHECK(devd_stage_cleanup(root, payload) == 0);
+    CHECK(access(payload, F_OK) != 0);
+    snprintf(payload, sizeof(payload), "%su-1", root);
+    CHECK(access(payload, F_OK) != 0);
+    /* A missing upload directory under the staging root counts as success. */
+    CHECK(devd_stage_cleanup(root, "/tmp/no/such/path") != 0); /* outside root */
+    snprintf(payload, sizeof(payload), "%su-9/game", root);
+    CHECK(devd_stage_cleanup(root, payload) == 0);
+    /* Paths outside the staging root are refused and left untouched. */
+    snprintf(other, sizeof(other), "%s/other", base);
+    CHECK(test_mkdirs(other) == 0);
+    CHECK(devd_stage_cleanup(root, other) != 0);
+    CHECK(access(other, F_OK) == 0);
+    CHECK(devd_stage_cleanup("/tmp/", base) != 0);
+    char rm[PATH_MAX];
+    snprintf(rm, sizeof(rm), "%s", base);
+    CHECK(devd_remove_tree(rm) == 0);
+}
+
+static void
 test_tar(void)
 {
     char tmpl[] = "/tmp/devd-tar-XXXXXX";
@@ -696,6 +728,7 @@ main(void)
     test_paths();
     test_tar();
     test_manifest_validate();
+    test_stage_cleanup();
     test_game_swap();
     test_device_id();
     test_metrics_parse();

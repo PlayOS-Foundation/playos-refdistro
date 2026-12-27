@@ -90,6 +90,12 @@ int devd_remove_tree(const char *path);
 int devd_game_swap(const char *root, const char *id, const char *stage_dir,
                    int *replaced, char *err, size_t errsz);
 
+/* Removes the per-upload staging parent directory for a validated payload
+ * path (`<staging_root><upload>/game` -> `<staging_root><upload>`). Paths
+ * outside `staging_root` (which ends in '/') are left untouched and return -1.
+ * Missing directories count as success. */
+int devd_stage_cleanup(const char *staging_root, const char *payload_path);
+
 /* Sprint 45: stable device identity for the discovery beacon.
  * Reads 16 lowercase hex characters from `path`, creating the file (and its
  * parent directory) from /dev/urandom on first use or when invalid. Returns 0

@@ -339,3 +339,42 @@ static Shader load_portable_shader(const char *name)
 - [ ] Assets and shaders are inside `assets/` / `resources/` and work on the device.
 - [ ] Logs show a clean start and a clean `TERMINATE` exit, not a crash.
 - [ ] On-device launch shows a first frame and returns to the shell on Quit Game.
+
+## 11. Porting an existing fixed-resolution raylib game (PSP/Vita sample → PlayOS)
+
+Validated on `raylib-psp` `psp_2d_jungle_cave` (Sprint JC-A1, 2026-12-26; G-052..G-054 and
+`RECIPES/23-port-psp-sample-to-playos.md` in `playos-memorymap`):
+
+- **Keep the sample directory.** Put `CMakeLists.txt`, `manifest.json`, `assets/icon.png` and the
+  compat/light2d/counter shims at the project root; guard shared source with `CAVE_PLAYOS` and
+  verify the PSP/Vita preprocessed source has 0 PlayOS tokens. Define test macros (`CAVE_TEST`,
+  `TITLE_TEST`) only when ON — the code uses `#if defined(...)`, so `=0` enables them.
+- **Scaling instead of a canvas RT.** PlayOS raylib `BeginTextureMode`/`EndTextureMode` are
+  single-level (no FBO stack; `EndTextureMode` restores the window) and `BeginMode2D`/`EndMode2D`
+  are identity+matrix resets. Scale screen/world `Camera2D`s (`scale = min(w/480, h/272)`,
+  centred letterbox offset) and keep the lightmap as the only RT switch; re-apply the screen
+  camera after `EndTextureMode`.
+- **Lightmap on a render target.** 240×136 `LoadRenderTexture`, 64×64 white-RGB/alpha-`(1-d)^2`
+  falloff, `BLEND_ADDITIVE` into the RT, then `BLEND_MULTIPLIED` composite with a
+  **negative-height** source rect (FBO textures are bottom-up); ambient alpha 255 keeps the
+  multiply opaque.
+- **Pacing:** `platform_playos_set_frame_pacing(VSYNC ? 1 : 0, 60.0)` (exported by
+  `libraylib.so.600`) + `SetTargetFPS(0)` on device; `SetTargetFPS(60)` nanosleep pacing measured
+  ~55.6 fps on the Ally. Desktop keeps `SetTargetFPS(60)`. `FRAME` fps evidence: measure a
+  60-frame wall-clock window (`GetFPS()` reads low when sampled once per second); `STATS` is wall
+  elapsed so backgrounded time inflates it.
+- **Lifecycle:** poll `playos_lifecycle_poll(&ev)` in `main.c` (it needs file-static save/audio
+  state); log events; `SUSPEND` saves, `BACKGROUND`/`SUSPEND` pause simulation + mute/pause audio
+  without changing OPTIONS prefs, `FOREGROUND`/`RESUME` resume; while backgrounded draw a cheap
+  frame + `EndDrawing()` (Wayland pump) + `WaitTime(0.05)` and freeze the frame counter;
+  `TERMINATE` exits cleanly within 2 s. Never call `PollInputEvents()` mid-frame on PlayOS.
+- **Saves/logs:** `playos_storage_get_saves_path()` + `playos_storage_atomic_write()`; `TraceLog`
+  stdout is captured in `/data/log/game-<id>-stderr.log`. Do not use raylib `TakeScreenshot()` on
+  device (it prefixes the read-only cwd); use `playos-dev shot` (shell wlr-screencopy) or
+  `ExportImage` with an absolute cache path.
+- **Ally dev loop:** on dev images without S94 `playos-devd` (`playos deploy` → `not_a_dev_device`)
+  stage a deterministic ustar of `manifest.json` + `bin/game` + `assets/icon.png` into
+  `/data/games/<id>` and use `playos-dev games launch`/`logs`/`shot`/`perf`. `playos-dev input`:
+  use `SOUTH`/`WEST`/`EAST` and `DPAD_Y`/`DPAD_X` axes (BTN_DPAD buttons were ignored); unbind
+  the physical xpad (`1-2:1.0`) before attaching the virtual pad and rebind after; overlay tests
+  need a uinput keyboard emitting `KEY_PROG1`.

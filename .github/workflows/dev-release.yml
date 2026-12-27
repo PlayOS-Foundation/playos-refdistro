@@ -200,7 +200,7 @@ jobs:
       - name: Build dev SDK bundle (artifact only; dev-latest assets unchanged)
         run: |
           bash scripts/export-sdk-bundle.sh \
-            --target output/ally \
+            --target ally \
             --out output/release-sdk \
             --tools-dir .playos-tools \
             --samples-dir src/playos-samples

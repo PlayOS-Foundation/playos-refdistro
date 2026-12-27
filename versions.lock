@@ -24,8 +24,8 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=2d68b36f137ef06e4858f9df2e9b152fb8ada507  # Sprint 24 platform-api 5.11 + init store dirs docs
-PLAYOS_PLATFORM_API_COMMIT=f188e80410775e4454a638a0f5593ae9ec9339a7  # S24 trusted playos_store.h API 0.8.0 + musl feature macro
+PLAYOS_SPEC_COMMIT=e7e182e3907cc24530848a3170f2228fb83e8fdd  # Sprint 24 done: close-out Result, platform-api 5.11, init store dirs, roadmap
+PLAYOS_PLATFORM_API_COMMIT=a997d57d379ba971a1365918db68728439f6745b  # S24 trusted playos_store.h API 0.8.0
 PLAYOS_RUNTIME_COMMIT=ecd53c7708dd8dc1d399049839d6f1ceb9c9bc9b  # S24 libplayos-verify GPK1/catalog/entitlement verifier
 PLAYOS_INIT_COMMIT=258fbfcec30e7ed7e9c4e81ebc5f7602dd16585e  # S24 store dirs + default store seed
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
@@ -36,7 +36,7 @@ PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=0234e892d90e9db02fe1b97c589926a1bf90fa37  # account CI ServiceTicket test fix + S118 hosted marketplace + volume-snapshot correction + S120 hardening
 PLAYOS_TOOLS_COMMIT=4b7a51500ba093795aa0eff6e3c7a3b842bc39d8  # S24 playos.pc 0.8.0
-PLAYOS_MARKETPLACE_COMMIT=35fd3e6edb40cad4bb2687f07fa0c81f18bae6f5  # S24 device playos-store-worker
+PLAYOS_MARKETPLACE_COMMIT=16bf22cf0b89ff11bb527f4f362be3aefbf0ee7c  # S24 device playos-store-worker (multi-version selection)
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

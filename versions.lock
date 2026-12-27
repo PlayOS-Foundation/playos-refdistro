@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=67084ae47b5dd5b8e292b9b5c2c586663a05382d  # S118 readiness patch + S120 hardening done + S117 marketplace API + S119/S118 planning + roadmap
+PLAYOS_SPEC_COMMIT=a9f3edd6b402004fce165d53b6f7aba018c26be4  # S118 hosted marketplace done + S120 hardening + S117 marketplace API + S119/S118 planning + roadmap
 PLAYOS_PLATFORM_API_COMMIT=58e64e38d25b578f4519c7473685399d68d9694b  # S112 cloud API + S97/S98 + S99 wireless.bluetooth hci probe; 0.7.0
 PLAYOS_RUNTIME_COMMIT=38561ee209d6c3517ce494122e79db3499716302  # S102 store + S98/S114 wrappers + S99 BT wrappers
 PLAYOS_INIT_COMMIT=0947e44cfa2a811f3ae77e8a15e654f09291c801  # S97/S98 + S114 dev/network recovery + S99 private dbus/BlueZ/BT relay
@@ -34,8 +34,8 @@ PLAYOS_SAMPLES_COMMIT=f90da922279b7a62fa02d32e2d21f7af47d80aab  # S90 sdk-refere
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
-PLAYOS_CLOUD_COMMIT=0d3f31b9a9b876824c78b1df87a73583d5fa5365  # S120 VPS/Keycloak hardening + S117 publisher client + S112 daemon base_url/ServiceTicket
-PLAYOS_TOOLS_COMMIT=6cb1037f7c0c106533f9ec920ceaad5d6f02daec  # S117 hosted publish v2 + S94 deploy/run/log + S92/S93/S91
+PLAYOS_CLOUD_COMMIT=554c614ed61bbe4542d14f15e83398d61653b956  # S118 hosted marketplace deploy + S120 hardening + S117 publisher client + S112 daemon
+PLAYOS_TOOLS_COMMIT=78c45c9345f9ed174bcace1cce70bf0ccd823be5  # S118 SDK docs status + S117 hosted publish v2 + S94 deploy/run/log + S93 .gpk/store + S92/S91
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

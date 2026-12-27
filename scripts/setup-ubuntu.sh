@@ -60,6 +60,8 @@ PACKAGES=(
     unzip bc file wget
     # ALSA dev headers (native playos-platform-api build links libasound)
     libasound2-dev
+    # libcurl headers (native playos-platform-api build, S112 cloud transport)
+    libcurl4-openssl-dev
     # Image and boot tooling
     ovmf qemu-system-x86 qemu-utils dosfstools mtools parted
     # Filesystem and EFI tools
@@ -77,6 +79,8 @@ PACKAGES=(
     libxcb-res0-dev libxcb-shape0-dev libxcb-shm0-dev
     libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev
     libx11-dev libx11-xcb-dev
+    # GLFW X11 backend deps for the SDK desktop raylib shim (export-sdk.sh)
+    libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
     libinput-dev libseat-dev libvulkan-dev glslang-tools
     libegl1-mesa-dev libgbm-dev libgles2-mesa-dev libgl-dev
     libwayland-dev libwayland-bin wayland-protocols

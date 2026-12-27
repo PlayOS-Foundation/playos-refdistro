@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=e7e182e3907cc24530848a3170f2228fb83e8fdd  # Sprint 24 done: close-out Result, platform-api 5.11, init store dirs, roadmap
+PLAYOS_SPEC_COMMIT=a7ad8cdd08e3b71ccc05b57e7e9322dfec44369a  # Sprint 119 readiness patch (S24 API contract, QUEUED queue, touch helper, real Library provider)
 PLAYOS_PLATFORM_API_COMMIT=a997d57d379ba971a1365918db68728439f6745b  # S24 trusted playos_store.h API 0.8.0
 PLAYOS_RUNTIME_COMMIT=ecd53c7708dd8dc1d399049839d6f1ceb9c9bc9b  # S24 libplayos-verify GPK1/catalog/entitlement verifier
 PLAYOS_INIT_COMMIT=258fbfcec30e7ed7e9c4e81ebc5f7602dd16585e  # S24 store dirs + default store seed

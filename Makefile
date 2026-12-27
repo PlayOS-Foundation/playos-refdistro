@@ -164,6 +164,15 @@ setup: verify-pins ## Clone Buildroot, apply br2-external, check dependencies
 		git -C "$(CURDIR)/src/playos-cloud" fetch origin && \
 		git -C "$(CURDIR)/src/playos-cloud" checkout "$(PLAYOS_CLOUD_COMMIT)"; \
 	fi
+	@if [ ! -d "$(CURDIR)/src/playos-marketplace" ]; then \
+		echo "  -> playos-marketplace..."; \
+		git clone https://github.com/PlayOS-Foundation/playos-marketplace.git "$(CURDIR)/src/playos-marketplace"; \
+	fi
+	@if [ -n "$(PLAYOS_MARKETPLACE_COMMIT)" ] && [ -d "$(CURDIR)/src/playos-marketplace/.git" ] && [ ! -L "$(CURDIR)/src/playos-marketplace" ]; then \
+		echo "  -> playos-marketplace: checkout $(PLAYOS_MARKETPLACE_COMMIT)..."; \
+		git -C "$(CURDIR)/src/playos-marketplace" fetch origin && \
+		git -C "$(CURDIR)/src/playos-marketplace" checkout "$(PLAYOS_MARKETPLACE_COMMIT)"; \
+	fi
 	@if [ ! -d "$(CURDIR)/src/playos-samples" ]; then \
 		echo "  -> playos-samples..."; \
 		git clone https://github.com/PlayOS-Foundation/playos-samples.git "$(CURDIR)/src/playos-samples"; \

@@ -24,10 +24,10 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=1c5a042ccae724f2bd0e77257673ba194d264919  # Sprint 24 readiness patch (verify lib, store worker, playos_store.h 0.8.0, HMAC entitlements)
-PLAYOS_PLATFORM_API_COMMIT=58e64e38d25b578f4519c7473685399d68d9694b  # S112 cloud API + S97/S98 + S99 wireless.bluetooth hci probe; 0.7.0
-PLAYOS_RUNTIME_COMMIT=38561ee209d6c3517ce494122e79db3499716302  # S102 store + S98/S114 wrappers + S99 BT wrappers
-PLAYOS_INIT_COMMIT=0947e44cfa2a811f3ae77e8a15e654f09291c801  # S97/S98 + S114 dev/network recovery + S99 private dbus/BlueZ/BT relay
+PLAYOS_SPEC_COMMIT=2d68b36f137ef06e4858f9df2e9b152fb8ada507  # Sprint 24 platform-api 5.11 + init store dirs docs
+PLAYOS_PLATFORM_API_COMMIT=ea91a73c782bfe8b1aaa6c2a052860ec050478e0  # S24 trusted playos_store.h API 0.8.0
+PLAYOS_RUNTIME_COMMIT=ecd53c7708dd8dc1d399049839d6f1ceb9c9bc9b  # S24 libplayos-verify GPK1/catalog/entitlement verifier
+PLAYOS_INIT_COMMIT=258fbfcec30e7ed7e9c4e81ebc5f7602dd16585e  # S24 store dirs + default store seed
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
 PLAYOS_SHELL_COMMIT=929f0f48809ed9656c1ec112d90b9294b9381a76  # S113/S98/S114 + S115 + S116 Lucide icon pack (all screens)
 PLAYOS_SAMPLES_COMMIT=f90da922279b7a62fa02d32e2d21f7af47d80aab  # S90 sdk-reference/cloud-demo docs refresh
@@ -35,7 +35,8 @@ PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=0234e892d90e9db02fe1b97c589926a1bf90fa37  # account CI ServiceTicket test fix + S118 hosted marketplace + volume-snapshot correction + S120 hardening
-PLAYOS_TOOLS_COMMIT=78c45c9345f9ed174bcace1cce70bf0ccd823be5  # S118 SDK docs status + S117 hosted publish v2 + S94 deploy/run/log + S93 .gpk/store + S92/S91
+PLAYOS_TOOLS_COMMIT=4b7a51500ba093795aa0eff6e3c7a3b842bc39d8  # S24 playos.pc 0.8.0
+PLAYOS_MARKETPLACE_COMMIT=c4dd7ee097b2afcaa68633c50cc34710b166771f  # S24 device playos-store-worker
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

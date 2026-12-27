@@ -1,0 +1,12 @@
+config BR2_PACKAGE_PLAYOS_STORE_WORKER
+	bool "playos-store-worker (PlayOS Store device client)"
+	depends on BR2_PACKAGE_PLAYOS_RUNTIME
+	depends on BR2_PACKAGE_PLAYOS_INIT
+	select BR2_PACKAGE_LIBCURL
+	select BR2_PACKAGE_CA_CERTIFICATES
+	help
+	  Trusted on-device marketplace worker (Sprint 24): fetches and
+	  verifies signed store catalogs and .gpk packages, extracts/installs
+	  atomically with rollback, and writes device-local entitlements.
+	  Installs /usr/bin/playos-store-worker and the baked default official
+	  store record at /usr/share/playos/stores-default.json.

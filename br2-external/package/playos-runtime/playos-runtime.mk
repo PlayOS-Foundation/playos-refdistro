@@ -19,9 +19,12 @@ define PLAYOS_RUNTIME_INSTALL_STAGING_CMDS
 	   $(STAGING_DIR)/usr/include/playos-runtime/
 	cp $(@D)/include/playos-runtime/store.h \
 	   $(STAGING_DIR)/usr/include/playos-runtime/
+	cp $(@D)/include/playos-runtime/verify.h \
+	   $(STAGING_DIR)/usr/include/playos-runtime/
 	# CMake installs the .a via install(TARGETS), but we ensure it:
 	cp $(@D)/libplayos-trusted.a $(STAGING_DIR)/usr/lib/ 2>/dev/null || true
 	cp $(@D)/libplayos-store.a $(STAGING_DIR)/usr/lib/ 2>/dev/null || true
+	cp $(@D)/libplayos-verify.a $(STAGING_DIR)/usr/lib/ 2>/dev/null || true
 endef
 
 define PLAYOS_RUNTIME_INSTALL_TARGET_CMDS

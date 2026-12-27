@@ -18,6 +18,7 @@ src/playos-cloud
 src/playos-compositor
 src/playos-init
 src/playos-platform-api
+src/playos-marketplace
 src/playos-runtime
 src/playos-samples
 src/playos-shell

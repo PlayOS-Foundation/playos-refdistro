@@ -519,6 +519,12 @@ jobs:
           name: ally-dev-update
           path: assets
 
+      - name: Download dev SDK bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ally-dev-sdk
+          path: sdk-assets
+
       - name: Publish dev-latest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -541,6 +547,8 @@ jobs:
             assets/playos-update.json \
             assets/playos-update.json.sig \
             assets/playos-dev-rog-ally-update.playosb \
+            sdk-assets/playos-sdk-*.tar.xz \
+            sdk-assets/playos-sdk-*.tar.xz.sha256 \
             --clobber
 
   release:

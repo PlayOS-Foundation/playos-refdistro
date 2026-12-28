@@ -57,7 +57,9 @@ Runbook/security:
 
 - `dev-v*` tags run **only** `ally-dev` + `dev-channel`: the signed update bundle and
   manifest are uploaded to the fixed `dev-latest` prerelease without waiting for Intel or
-  production images.
+  production images. `dev-channel` also uploads the standalone SDK bundle
+  (`playos-sdk-<version>-linux-x86_64.tar.xz` + `.sha256`) to `dev-latest` so
+  `playos sdk install <version>` resolves the dev-channel default URL (Sprint 128).
 - `workflow_dispatch` runs the full matrix (`ally-dev`, `intel-dev`, `ally-prod`, aggregate
   dry-run job) and uploads images/checksums as workflow artifacts. It publishes nothing
   (no GitHub Release, no `dev-latest` update).

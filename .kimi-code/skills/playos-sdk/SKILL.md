@@ -1,12 +1,12 @@
 ---
 name: playos-sdk
-description: PlayOS SDK guide and routing — layered SDK layout, export, three build profiles, raw GL/Vulkan vs raylib vs SDL3/Meson, the playos_sdl bridge, cloud services, manifest validation, packaging/deploy status
-whenToUse: When asked about the PlayOS SDK in general, which SDK surface/framework to use, how to export or verify the SDK, build for device/desktop/emulator, use SDL3/Meson or raw graphics, validate a manifest, use cloud leaderboards/achievements, or check what SDK tooling exists vs is planned
+description: PlayOS SDK guide and routing — layered SDK layout, export, three build profiles, raw GL/Vulkan vs raylib vs SDL3/Meson, the playos_sdl bridge, cloud services, manifest validation, .gpk packaging, PlayOS Store/ marketplace publishing and device store client status
+whenToUse: When asked about the PlayOS SDK in general, which SDK surface/framework to use, how to export or verify the SDK, build for device/desktop/emulator, use SDL3/Meson or raw graphics, validate a manifest, use cloud leaderboards/achievements, package/publish a .gpk to the PlayOS Store/marketplace, or check what SDK/store tooling exists vs is planned
 ---
 
 # PlayOS SDK — routing and workflow
 
-Last verified: 2026-12-26 (Sprints 90–108). Canonical docs live in `playos-tools/docs/`:
+Last verified: 2026-12-28 (Sprints 90–108, 24, 117–119; Sprint 121 specified). Canonical docs live in `playos-tools/docs/`:
 [`sdk.md`](https://github.com/PlayOS-Foundation/playos-tools/blob/main/docs/sdk.md),
 [`graphics.md`](https://github.com/PlayOS-Foundation/playos-tools/blob/main/docs/graphics.md),
 [`sdl3-porting.md`](https://github.com/PlayOS-Foundation/playos-tools/blob/main/docs/sdl3-porting.md),
@@ -22,6 +22,7 @@ Read them for details; this skill is the routing layer.
 | Direct EGL/GLES3 or desktop GL 4.6 | Platform Core only | `templates/gl-wsi` | [`docs/graphics.md`](https://github.com/PlayOS-Foundation/playos-tools/blob/main/docs/graphics.md) |
 | Direct Vulkan 1.3+ | Platform Core + host SPIR-V | `templates/vulkan-wsi` | [`docs/graphics.md`](https://github.com/PlayOS-Foundation/playos-tools/blob/main/docs/graphics.md) |
 | Leaderboards/achievements/trophies | `playos_cloud.h` + manifest defs | `playos-samples/cloud-demo` | [`docs/cloud-services.md`](https://github.com/PlayOS-Foundation/playos-tools/blob/main/docs/cloud-services.md) |
+| Package/sign a `.gpk` / publish to the PlayOS Store | `playos pkg`/`playos publish` + Keycloak publisher token | any project with `assets/icon.png` | [`docs/packaging.md`](https://github.com/PlayOS-Foundation/playos-tools/blob/main/docs/packaging.md), [`playos-marketplace/docs/selfhost.md`](https://github.com/PlayOS-Foundation/playos-marketplace/blob/main/docs/selfhost.md) |
 | Run on the Ally during dev | `playos-dev` / `rogallydeveloper` skill | — | [`rogallydeveloper`](../rogallydeveloper/SKILL.md) |
 | Build/flash/release an OS image | — | — | [`playos-build-release`](../playos-build-release/SKILL.md), [`ally-images`](../ally-images/SKILL.md) |
 
@@ -116,9 +117,57 @@ in `.github/workflows/sdk-verify.yml`, no exported SDK required).
 - Build the reference sample `playos-samples/cloud-demo`; full guide in
   `playos-tools/docs/cloud-services.md`.
 
-## 7. Current stack and ABI (2026-12-26)
+## 6a. Marketplace and PlayOS Store (S24/S117/S118/S119)
 
-`PLAYOS_API_VERSION 1` (minor 7), `libplayos` 0.7.0 (`libplayos.so.0`), raylib 6.0
+- **Hosted store:** `https://store.playos.dev` (S117 `marketplaced` + S118 VPS deploy).
+  Public endpoints: `/api/v1/marketplace/store`, `/api/v1/marketplace/catalog.json`
+  (store-key-signed `catalog-v1`), `/api/v1/marketplace/apps/<app_id>`,
+  `/packages/<app_id>/<version>/<app_id>-<version>.gpk|icon.png`. There is **no web
+  storefront** and no web publisher portal; browsing/download is on-device, publishing is
+  CLI/API. Store public key: `iowa/PpxkcHy9mxvqGNwrDw4ca5Wix7wTx24vnLsyqo=`.
+- **Package and publish from the SDK CLI:**
+  ```sh
+  export PLAYOS_SDK=/home/nikmes/playos/playos-tools/sdk
+  P="$PLAYOS_SDK/bin/playos"
+  "$P" pkg package <staged-project-with-bin/game> /tmp/game.gpk \
+       --key /home/nikmes/playos/playos-refdistro/keys/dev/manifest-key.sec --json
+  "$P" pkg verify /tmp/game.gpk
+  "$P" publish --store https://store.playos.dev --token "$TOKEN" /tmp/game.gpk --json
+  ```
+  `publish` uploads as draft, publishes it and returns status/URLs. The token must be a
+  Keycloak access token from realm `playos` with realm role `publisher` or `admin`, issued to
+  an allowed client (`playos-publisher` or `playos-web`). The `playos-publisher`
+  confidential service account (secret in VPS `/opt/playos-cloud/identity/.env`) is the
+  current machine-publishing path; normal Sign Up gives `player` only and there is no
+  self-service developer/publisher signup. A realm admin must grant `publisher` to a human.
+  Packages must verify against the store's allowed dev/platform signing key
+  (`PLAYOS_MARKETPLACE_ALLOWED_PUBKEYS`). Same `(app_id, version)` is immutable: bump
+  `manifest.version` to publish an update. See `playos-marketplace/docs/selfhost.md` §6.
+- **Icons:** `manifest.icon` (a square PNG, normally `assets/icon.png`) is required for a
+  good Store listing. The marketplace extracts it from the `.gpk` on upload, serves it at
+  `/packages/<app_id>/<version>/icon.png`, and records `icon_url` in the signed catalog;
+  `PlayOSStoreItem.icon_url` exposes it to the shell. The current shell Store list/detail
+  still paints a generic Lucide glyph; Sprint 121 specifies worker icon cache + real icon
+  rendering with installed-Library/Lucide fallbacks.
+- **On-device client:** `playos-platform-api/include/playos/playos_store.h` (libplayos
+  0.8.0, API v1) is the trusted `playos_store_*` API (sources, catalog cache, refresh,
+  install/update/uninstall, async events/poll); `playos-store-worker` performs downloads,
+  verification and installs. `playos-shell` implements Home → Store (`SCREEN_STORE`,
+  `SCREEN_STORE_DETAIL`, `SCREEN_STORE_SOURCES`, `SCREEN_STORE_DOWNLOADS`) with the shared
+  persisted `/data/config/downloads.json` queue (`QUEUED` state, single worker request),
+  update badges, uninstall confirmation and Library refresh. Debug routes: `store`,
+  `store-detail`, `store-sources`, `store-downloads`; dev-only mock is selected only with
+  `PLAYOS_STORE_MOCK=1` and `/etc/playos/devd.enable`. On the device, **uninstall** a
+  store-installed app from Store Detail with `X Uninstall` (saves/cache kept); Library
+  Game Detail has no uninstall action. Dev mock/fixtures are in `playos-shell/src/store_backend.c`.
+- **Tests/docs:** `playos-marketplace` `test-worker`, `playos-platform-api` `test_store`,
+  `playos-shell` `store_model`/`downloads`/`list`, `playos-runtime` `test-verify`;
+  normative docs: `playos-spec/src/marketplace.md`, `store-client.md`,
+  `playos-marketplace/docs/selfhost.md` & `vps-deploy.md`, `playos-tools/docs/packaging.md`.
+
+## 7. Current stack and ABI (2026-12-28)
+
+`PLAYOS_API_VERSION 1` (minor 8), `libplayos` 0.8.0 (`libplayos.so.0`, with `playos_store.h`), raylib 6.0
 (ES3 + GL43 variants), SDL3 3.4.20, cglm 0.9.7, kernel 7.4, Mesa 26.3.2, wlroots 0.20.2,
 wayland-protocols 1.50, Vulkan loader 1.4.317 / RADV 1.4.363. The frozen ABI means no
 public symbol/signature changes without an ADR.
@@ -134,9 +183,16 @@ public symbol/signature changes without an ADR.
   atomic deploy/run/log loop (`playos deploy`, `playos run --profile device`, `playos logs
   --profile device`, `playos-dev games deploy` + MCP `dev_games` deploy action; dev
   images only).
-- **Planned (Sprint 95, not yet available):** deeper cookbook/API/agent content and richer
-  starters; on-device `.gpk` store client (S24+). Do not document or invoke these as
-  existing.
+- **Implemented (S24/S117/S118/S119):** `playos-store-worker` + `libplayos-verify` +
+  `playos_store.h` 0.8.0 (source/list/refresh/install/update/uninstall/events/poll,
+  signed catalog cache, entitlements, uninstall), hosted `store.playos.dev` API/store-key
+  signed catalog + package/icon serving, CLI `playos publish --store <url> --token`,
+  real Shell Store screens/detail/sources/downloads with queue/fallback; `.gpk` packaging
+  and store tooling remain as above.
+- **Specified / planned:** Sprint 121 Store catalog icons + worker icon cache + shell real
+  icons (specified, not implemented — current Store rows use the generic Lucide icon);
+  Sprint 95 deeper cookbook/API/agent content and richer starters. Do not document or
+  invoke unimplemented behaviour as existing.
 
 ## 9. Common pitfalls
 

@@ -1,7 +1,7 @@
 ---
 name: playos-raylib
-description: Build a PlayOS game, demo, or tool with the PlayOS SDK and the vendored Raylib 6.0 bundle — scaffold, device/desktop/emulator builds, assets, audio, shaders, packaging, Ally deployment
-whenToUse: When asked to build or prototype a game, demo, or program for PlayOS with raylib, add a raylib sample, get raylib assets/audio/shaders working under the SDK, package an SDK-built game into the image, or run one on the Ally
+description: Build a PlayOS game, demo, or tool with the PlayOS SDK and the vendored Raylib 6.0 bundle — scaffold, device/desktop/emulator builds, assets, audio, shaders, .gpk packaging, PlayOS Store publishing, Ally deployment
+whenToUse: When asked to build or prototype a game, demo, or program for PlayOS with raylib, add a raylib sample, get raylib assets/audio/shaders working under the SDK, package an SDK-built game into the image or publish a .gpk to the PlayOS Store/marketplace, or run one on the Ally
 arguments:
   - project
 ---
@@ -256,6 +256,49 @@ After changing a local package, rebuild it for the specific output and verify th
 inside `images/rootfs.squashfs`; Buildroot sometimes ships a stale one (see the
 `rebuild-stale-package` recipe in the memory map).
 
+## 6a. Publish to the PlayOS Store (marketplace)
+
+The hosted Store (`https://store.playos.dev`) is API-first; there is no web storefront or
+publisher portal. Publishing is CLI/API and needs a Keycloak publisher token plus an allowed
+package-signing key.
+
+1. **Keep the icon ready:** `manifest.json` must point `"icon"` at a square PNG
+   (`assets/icon.png`; 64×64 is the sample convention). The marketplace extracts this file
+   from the `.gpk` on upload, serves it at `/packages/<app_id>/<version>/icon.png`, and
+   records `icon_url` in the signed catalog; it is what the Store uses for the game tile.
+2. **Build a clean staging directory:** `build-device.sh` writes the binary under
+   `<build>/bin/game`; stage only the installable project (`manifest.json`, `assets/`,
+   `resources/` if any, `README.md`, and the binary copied to `bin/game`) so `build-*`/`.gpk`
+   files are not collected into the package.
+3. **Package and verify:**
+   ```sh
+   export PLAYOS_SDK=/home/nikmes/playos/playos-tools/sdk
+   P="$PLAYOS_SDK/bin/playos"
+   "$P" pkg package /tmp/stage/<id> /tmp/<id>-<version>.gpk \
+        --key /home/nikmes/playos/playos-refdistro/keys/dev/manifest-key.sec --json
+   "$P" pkg verify /tmp/<id>-<version>.gpk
+   ```
+4. **Publish:**
+   ```sh
+   PLAYOS_MARKETPLACE_TOKEN="$TOKEN" \
+     "$P" publish --store https://store.playos.dev /tmp/<id>-<version>.gpk --json
+   ```
+   `TOKEN` is a Keycloak realm-`playos` access token with realm role `publisher` (or
+   `admin`) from client `playos-publisher` (client-credentials service account, secret in
+   the VPS `/opt/playos-cloud/identity/.env`) or `playos-web`. Normal Sign Up creates a
+   `player` account only; there is no self-service developer signup or web upload UI.
+5. **Updates:** marketplace packages are immutable per `(app_id, version)`; bump
+   `manifest.version` (e.g. 1.0.0 → 1.0.1), rebuild, verify and publish again. The catalog
+   collapses to the highest version per app in the device Store, and Store Detail offers
+   **Update** when the installed version is older. If an item is already installed,
+   uninstall it from Store Detail (**X Uninstall**, saves kept); Library Game Detail has no
+   uninstall action.
+
+On the device, Store → Sources → **A Select + Refresh** fetches the signed catalog
+(`store.playos.dev` is seeded by default); pending downloads use the global persisted
+`/data/config/downloads.json` queue. See `playos-sdk` for the `playos_store.h` API, mock
+seam and debug routes, and `playos-marketplace/docs/selfhost.md` for the hosted API.
+
 ## 7. What the Raylib bundle gives you
 
 | Capability | Works on device | Notes |
@@ -330,6 +373,7 @@ static Shader load_portable_shader(const char *name)
 ## 10. Done checklist
 
 - [ ] `manifest.json` id/name/version/description edited; `id` will be the directory name.
+- [ ] `manifest.json` icon points at a square PNG (`assets/icon.png`) that ships in the package.
 - [ ] `validate-manifest.py` passes on the manifest.
 - [ ] Device build succeeds and `file` reports the musl interpreter.
 - [ ] Desktop build succeeds; the program runs in a window from the project root.
@@ -339,6 +383,7 @@ static Shader load_portable_shader(const char *name)
 - [ ] Assets and shaders are inside `assets/` / `resources/` and work on the device.
 - [ ] Logs show a clean start and a clean `TERMINATE` exit, not a crash.
 - [ ] On-device launch shows a first frame and returns to the shell on Quit Game.
+- [ ] `playos pkg verify` passes on the clean staged `.gpk` before publishing (see §6a).
 
 ## 11. Porting an existing fixed-resolution raylib game (PSP/Vita sample → PlayOS)
 

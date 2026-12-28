@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=d479f41e796ba0098cebca33f687f65a8a1b4b68  # Sprint 121 Store catalog icons + Sprint 119 close-out
+PLAYOS_SPEC_COMMIT=cf2fe922a45a8071d382cff629e8dd88a20f9965  # Sprint 121 readiness patch (icon cache/API/shell/T7 details)
 PLAYOS_PLATFORM_API_COMMIT=a997d57d379ba971a1365918db68728439f6745b  # S24 trusted playos_store.h API 0.8.0
 PLAYOS_RUNTIME_COMMIT=ecd53c7708dd8dc1d399049839d6f1ceb9c9bc9b  # S24 libplayos-verify GPK1/catalog/entitlement verifier
 PLAYOS_INIT_COMMIT=e272920e359d8f525fef0535e72b66018fb42857  # S24 store dirs/seed + clear expected game on pre-frame exit (S119)

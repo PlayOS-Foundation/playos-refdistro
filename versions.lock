@@ -24,18 +24,18 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=af655505ebca4042d7f050d7dbd57dd5c55837e6  # S95 readiness patch + S122-S131 SDK roadmap order (docs only)
+PLAYOS_SPEC_COMMIT=9de64c517eefdef9046f217b7714b99a0d8c0751  # S95 close-out Result + roadmap next S122
 PLAYOS_PLATFORM_API_COMMIT=33ac09fa6f479fafab597f453986e1a24696e6a7  # S121 playos_store_icon_path + libplayos 0.9.0/minor 9
 PLAYOS_RUNTIME_COMMIT=ecd53c7708dd8dc1d399049839d6f1ceb9c9bc9b  # S24 libplayos-verify GPK1/catalog/entitlement verifier
 PLAYOS_INIT_COMMIT=e272920e359d8f525fef0535e72b66018fb42857  # S24 store dirs/seed + clear expected game on pre-frame exit (S119)
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
 PLAYOS_SHELL_COMMIT=2c1423015f368b2275cc1f58f5814042d1f05df3  # S121 Store catalog icons/fallback + S119 Store screens
-PLAYOS_SAMPLES_COMMIT=eb816052d927e0e5b699a345ceba05b5a87b06b4  # S121 sdk-reference 1.0.1 icon
+PLAYOS_SAMPLES_COMMIT=1a63d43ca91b7c9382964e0f0c57789859cf300a  # S95 sample evidence/docs refresh
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=0234e892d90e9db02fe1b97c589926a1bf90fa37  # account CI ServiceTicket test fix + S118 hosted marketplace + volume-snapshot correction + S120 hardening
-PLAYOS_TOOLS_COMMIT=162881f2055d9ceeca05b2b9bb30286a4655d236  # S121 playos.pc 0.9.0 + ABI docs/checker
+PLAYOS_TOOLS_COMMIT=b6c395103f00d3336d8fad509d8b14560d865834  # S95 raylib-2d-starter + SDK docs/API/C++ checks
 PLAYOS_MARKETPLACE_COMMIT=6d6e0951dd2ed4063c00e26d954e3aee8d645b08  # S121 worker catalog-icon cache + S24 device playos-store-worker
 
 # ── Key dependencies ──────────────────────────────────────────────────────

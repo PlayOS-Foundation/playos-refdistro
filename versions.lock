@@ -35,7 +35,7 @@ PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=0234e892d90e9db02fe1b97c589926a1bf90fa37  # account CI ServiceTicket test fix + S118 hosted marketplace + volume-snapshot correction + S120 hardening
-PLAYOS_TOOLS_COMMIT=04f3974c44bbf52e7be49564892dea3005baa0ba  # S129 SDL3 desktop + cpp/rust/zig starters
+PLAYOS_TOOLS_COMMIT=77d8175c1015c654ac8bc055d2d9d1aa69fd8cae  # S129 SDL3 desktop + cpp/rust/zig starters + FFI parked shim fix
 PLAYOS_MARKETPLACE_COMMIT=6d6e0951dd2ed4063c00e26d954e3aee8d645b08  # S121 worker catalog-icon cache + S24 device playos-store-worker
 
 # ── Key dependencies ──────────────────────────────────────────────────────

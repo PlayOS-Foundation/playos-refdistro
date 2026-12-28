@@ -24,19 +24,19 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=cf2fe922a45a8071d382cff629e8dd88a20f9965  # Sprint 121 readiness patch (icon cache/API/shell/T7 details)
-PLAYOS_PLATFORM_API_COMMIT=a997d57d379ba971a1365918db68728439f6745b  # S24 trusted playos_store.h API 0.8.0
+PLAYOS_SPEC_COMMIT=c9d37172b366ac0d362b78a9291a423305f1d132  # S121 close-out (Store catalog icons/device icon cache Result + roadmap)
+PLAYOS_PLATFORM_API_COMMIT=640e358438587c3567baf7222d7e44218c99df40  # S121 playos_store_icon_path + libplayos 0.9.0/minor 9
 PLAYOS_RUNTIME_COMMIT=ecd53c7708dd8dc1d399049839d6f1ceb9c9bc9b  # S24 libplayos-verify GPK1/catalog/entitlement verifier
 PLAYOS_INIT_COMMIT=e272920e359d8f525fef0535e72b66018fb42857  # S24 store dirs/seed + clear expected game on pre-frame exit (S119)
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
-PLAYOS_SHELL_COMMIT=9c192e37efac90f5e65b3d8fd8ba6b4f1725c4a3  # S119 Store screens, QUEUED queue, real Library provider + Lucide gate + Library empty state
-PLAYOS_SAMPLES_COMMIT=f90da922279b7a62fa02d32e2d21f7af47d80aab  # S90 sdk-reference/cloud-demo docs refresh
+PLAYOS_SHELL_COMMIT=2c1423015f368b2275cc1f58f5814042d1f05df3  # S121 Store catalog icons/fallback + S119 Store screens
+PLAYOS_SAMPLES_COMMIT=eb816052d927e0e5b699a345ceba05b5a87b06b4  # S121 sdk-reference 1.0.1 icon
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=0234e892d90e9db02fe1b97c589926a1bf90fa37  # account CI ServiceTicket test fix + S118 hosted marketplace + volume-snapshot correction + S120 hardening
-PLAYOS_TOOLS_COMMIT=4b7a51500ba093795aa0eff6e3c7a3b842bc39d8  # S24 playos.pc 0.8.0
-PLAYOS_MARKETPLACE_COMMIT=16bf22cf0b89ff11bb527f4f362be3aefbf0ee7c  # S24 device playos-store-worker (multi-version selection)
+PLAYOS_TOOLS_COMMIT=162881f2055d9ceeca05b2b9bb30286a4655d236  # S121 playos.pc 0.9.0 + ABI docs/checker
+PLAYOS_MARKETPLACE_COMMIT=6d6e0951dd2ed4063c00e26d954e3aee8d645b08  # S121 worker catalog-icon cache + S24 device playos-store-worker
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

@@ -489,8 +489,120 @@ else
     echo "warning: no platform-api source at $API_SRC - desktop profile incomplete" >&2
 fi
 
+# Host desktop pkg-config for libplayos (S129): the core sdk/pkgconfig/playos.pc
+# uses SDK-relative lib/include paths; the same relative layout works under
+# desktop/install/pkgconfig so CMake/Meson desktop builds can resolve `playos`.
+mkdir -p "$DESKTOP/install/pkgconfig"
+if [ -f "$SDK/pkgconfig/playos.pc" ]; then
+    cp "$SDK/pkgconfig/playos.pc" "$DESKTOP/install/pkgconfig/playos.pc"
+else
+    fail "core pkgconfig/playos.pc missing; cannot export desktop playos.pc"
+fi
+
+# ── Host SDL3 desktop framework (S129) ────────────────────────────────────────
+# Build SDL3 3.4.20 for the host from the pinned Buildroot source archive and
+# build the host playos_sdl bridge. Layout mirrors raylib/desktop:
+#   frameworks/sdl3/desktop/{include,lib,pkgconfig}
+# The template/desktop build uses SDK-relative pkg-config with no host /usr paths.
+SDL3_DESKTOP="$FRAMEWORK_SDL/desktop"
+SDL3_DEV_VER="$(sed -n 's/^Version:[[:space:]]*//p' "$FRAMEWORK_SDL/pkgconfig/sdl3.pc" | head -1)"
+[ -n "$SDL3_DEV_VER" ] || fail "cannot read SDL3 version from $FRAMEWORK_SDL/pkgconfig/sdl3.pc"
+SDL3_HOST_TAR=""
+for cand in \
+    "$REPO_DIR/buildroot/dl/playos-sdl3/SDL3-${SDL3_DEV_VER}.tar.gz" \
+    "$WORKSPACE/playos-refdistro/buildroot/dl/playos-sdl3/SDL3-${SDL3_DEV_VER}.tar.gz" \
+    "$OUT/../dl/playos-sdl3/SDL3-${SDL3_DEV_VER}.tar.gz"; do
+    if [ -f "$cand" ]; then SDL3_HOST_TAR="$cand"; break; fi
+done
+[ -n "$SDL3_HOST_TAR" ] \
+    || fail "host SDL3 source archive missing: buildroot/dl/playos-sdl3/SDL3-${SDL3_DEV_VER}.tar.gz"
+mkdir -p "$BUILD_D/sdl3-src" "$SDL3_DESKTOP/include" "$SDL3_DESKTOP/lib" \
+         "$SDL3_DESKTOP/pkgconfig"
+tar -xzf "$SDL3_HOST_TAR" -C "$BUILD_D/sdl3-src" \
+    || fail "cannot extract host SDL3 source: $SDL3_HOST_TAR"
+SDL3_SRC="$BUILD_D/sdl3-src/SDL3-${SDL3_DEV_VER}"
+[ -f "$SDL3_SRC/CMakeLists.txt" ] || fail "host SDL3 source tree missing CMakeLists.txt"
+SDL3_LOG="$BUILD_D/sdl3-host.log"
+if ! cmake -S "$SDL3_SRC" -B "$BUILD_D/sdl3-host" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$SDL3_DESKTOP" \
+        -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF \
+        -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_INSTALL_DOCS=OFF \
+        -DSDL_RPATH=OFF -DSDL_DBUS=OFF -DSDL_IBUS=OFF -DSDL_VIVANTE=OFF \
+        -DSDL_X11_XSCRNSAVER=OFF -DSDL_X11_XTEST=OFF \
+        -DSDL_JACK=OFF -DSDL_SNDIO=OFF -DSDL_OSS=OFF \
+        > "$SDL3_LOG" 2>&1 \
+   || ! cmake --build "$BUILD_D/sdl3-host" \
+        -j"$(nproc 2>/dev/null || echo 4)" >> "$SDL3_LOG" 2>&1 \
+   || ! cmake --install "$BUILD_D/sdl3-host" >> "$SDL3_LOG" 2>&1; then
+    tail -30 "$SDL3_LOG" >&2 || true
+    fail "host SDL3 desktop framework build failed (log: $SDL3_LOG)"
+fi
+[ -f "$SDL3_DESKTOP/include/SDL3/SDL.h" ] \
+    || fail "host SDL3 install missing include/SDL3/SDL.h"
+[ -e "$SDL3_DESKTOP/lib/libSDL3.so.0" ] \
+    || fail "host SDL3 install missing lib/libSDL3.so.0"
+rm -rf "$SDL3_DESKTOP/lib/cmake" "$SDL3_DESKTOP/share" "$SDL3_DESKTOP/bin"
+cat > "$SDL3_DESKTOP/pkgconfig/sdl3.pc" <<EOF
+prefix=\${pcfiledir}/..
+exec_prefix=\${prefix}
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: sdl3
+Description: Simple DirectMedia Layer 3 (PlayOS host desktop framework)
+Version: ${SDL3_DEV_VER}
+Libs: -L\${libdir} -lSDL3
+Libs.private: -pthread -lm
+Cflags: -I\${includedir}
+EOF
+mkdir -p "$SDL3_DESKTOP/include/playos_sdl"
+cp "$BRIDGE_SRC/include/playos_sdl/playos_sdl.h" \
+   "$SDL3_DESKTOP/include/playos_sdl/playos_sdl.h"
+HOST_CC="${CC:-cc}"
+HOST_AR="${AR:-ar}"
+command -v "$HOST_CC" >/dev/null 2>&1 || fail "host compiler missing: $HOST_CC"
+command -v "$HOST_AR" >/dev/null 2>&1 || fail "host ar missing: $HOST_AR"
+rm -f "$BUILD_D/playos_sdl_host.o" "$BUILD_D/playos_sdl_logic_host.o" \
+      "$SDL3_DESKTOP/lib/libplayos_sdl.a"
+"$HOST_CC" -fPIC -std=c99 -Wall -Wextra -Werror \
+    -I"$DESKTOP/install/include" -I"$SDL3_DESKTOP/include" -I"$BRIDGE_SRC/src" \
+    -c "$BRIDGE_SRC/src/playos_sdl.c" -o "$BUILD_D/playos_sdl_host.o" \
+    || fail "host playos_sdl bridge compile failed"
+"$HOST_CC" -fPIC -std=c99 -Wall -Wextra -Werror \
+    -I"$BRIDGE_SRC/src" \
+    -c "$BRIDGE_SRC/src/playos_sdl_logic.c" -o "$BUILD_D/playos_sdl_logic_host.o" \
+    || fail "host playos_sdl logic compile failed"
+"$HOST_AR" rcsD "$SDL3_DESKTOP/lib/libplayos_sdl.a" \
+    "$BUILD_D/playos_sdl_host.o" "$BUILD_D/playos_sdl_logic_host.o" \
+    || fail "host playos_sdl archive failed"
+cat > "$SDL3_DESKTOP/pkgconfig/playos-sdl.pc" <<'EOF'
+prefix=${pcfiledir}/..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: playos-sdl
+Description: PlayOS SDL3 bridge (host desktop build)
+Version: 0.1.0
+Requires: sdl3 playos
+Libs: -L${libdir} -lplayos_sdl
+Cflags: -I${includedir}
+EOF
+PKG_CONFIG_LIBDIR="$SDL3_DESKTOP/pkgconfig:$DESKTOP/install/pkgconfig" \
+PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR= \
+    pkg-config --exists sdl3 playos-sdl playos \
+    || fail "pkg-config cannot resolve host desktop sdl3/playos-sdl/playos"
+DESKTOP_SDL_LIBS=$(PKG_CONFIG_LIBDIR="$SDL3_DESKTOP/pkgconfig:$DESKTOP/install/pkgconfig" \
+    PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR= pkg-config --libs playos-sdl)
+case "$DESKTOP_SDL_LIBS" in
+    *"-lplayos_sdl"*"-lSDL3"*"-lplayos"*) ;;
+    *) fail "desktop playos-sdl.pc link order is not -lplayos_sdl -lSDL3 -lplayos: $DESKTOP_SDL_LIBS" ;;
+esac
+echo "==> Desktop SDL3: host framework + playos_sdl bridge $(ls -l "$SDL3_DESKTOP/lib/libplayos_sdl.a" | awk '{print $5}') bytes"
+
 # Drop the host desktop build tree: the exported artifacts live under
-# desktop/install and frameworks/raylib/desktop; .build contains host paths.
+# desktop/install and frameworks/{raylib,sdl3}/desktop; .build contains host paths.
 rm -rf "$BUILD_D"
 
 echo "==> Core: $(ls "$SDK/include/playos" | wc -l | tr -d ' ') libplayos headers, $([ -f "$SDK/include/playos_perf.h" ] && echo 1 || echo 0) perf helper, $(ls "$SDK/lib" | wc -l | tr -d ' ') link inputs, $(ls "$SDK/pkgconfig" | wc -l | tr -d ' ') pkg-config files"

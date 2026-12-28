@@ -532,8 +532,9 @@ frameworks = [name for name in ("raylib", "sdl3")
               if (stage / "sdk" / "frameworks" / name).is_dir()]
 if frameworks != ["raylib", "sdl3"]:
     fail(f"expected raylib+sdl3 frameworks in stage, got {frameworks}")
-canonical_templates = ["gl-wsi", "raylib-game", "raylib-2d-starter", "sdl3-game",
-                       "vulkan-wsi"]
+canonical_templates = ["gl-wsi", "raylib-game", "raylib-2d-starter",
+                       "cpp-game", "sdl3-game", "vulkan-wsi",
+                       "rust-game", "zig-game"]
 for t in canonical_templates:
     if not (stage / "templates" / t).is_dir():
         fail(f"canonical template missing from stage: {t}")

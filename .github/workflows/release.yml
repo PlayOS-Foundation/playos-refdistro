@@ -228,6 +228,21 @@ jobs:
             --tools-dir .playos-tools \
             --samples-dir src/playos-samples
 
+      - name: Exported SDK smoke (S122)
+        run: |
+          set -euo pipefail
+          bash scripts/sdk-bundle-smoke.sh \
+            output/release/playos-sdk-*-linux-x86_64.tar.xz \
+            "$RUNNER_TEMP/playos-sdk-smoke"
+
+      - name: Upload SDK smoke reports (S122)
+        uses: actions/upload-artifact@v4
+        with:
+          name: playos-release-sdk-smoke
+          path: ${{ runner.temp }}/playos-sdk-smoke/out
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Package installer image
         run: |
           cp output/ally-production/images/playos-ally-prod-usb.img \

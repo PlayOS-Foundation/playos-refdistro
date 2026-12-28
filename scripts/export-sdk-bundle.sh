@@ -162,7 +162,9 @@ for f in sdk/bin/playos sdk/py/playos_cli/cli.py sdk/scripts/build-device.sh \
          sdk/pkgconfig/playos.pc \
          sdk/cmake/playos-toolchain.cmake sdk/meson/playos-cross.ini.in \
          sdk/frameworks-src/cglm/LICENSE sdk/perf/playos_perf.h \
-         templates/gl-wsi/manifest.json docs/sdk.md docs/quickstart.md \
+         sdk/tests/cpp_headers.cpp \
+         templates/gl-wsi/manifest.json templates/raylib-2d-starter/manifest.json \
+         docs/sdk.md docs/quickstart.md \
          docs/THIRD_PARTY_NOTICES.md; do
     [ -f "$TOOLS_DIR/$f" ] || fail "playos-tools file missing: $TOOLS_DIR/$f"
 done
@@ -236,6 +238,8 @@ for d in bin py scripts cmake meson frameworks-src perf; do
     cp -a "$TOOLS_DIR/sdk/$d" "$STAGE/sdk/"
 done
 cp "$TOOLS_DIR/sdk/pkgconfig/playos.pc" "$STAGE/sdk/pkgconfig/playos.pc"
+mkdir -p "$STAGE/sdk/tests"
+cp "$TOOLS_DIR/sdk/tests/cpp_headers.cpp" "$STAGE/sdk/tests/cpp_headers.cpp"
 find "$STAGE/sdk" -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
 find "$STAGE/sdk" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete 2>/dev/null || true
 
@@ -528,7 +532,8 @@ frameworks = [name for name in ("raylib", "sdl3")
               if (stage / "sdk" / "frameworks" / name).is_dir()]
 if frameworks != ["raylib", "sdl3"]:
     fail(f"expected raylib+sdl3 frameworks in stage, got {frameworks}")
-canonical_templates = ["gl-wsi", "raylib-game", "sdl3-game", "vulkan-wsi"]
+canonical_templates = ["gl-wsi", "raylib-game", "raylib-2d-starter", "sdl3-game",
+                       "vulkan-wsi"]
 for t in canonical_templates:
     if not (stage / "templates" / t).is_dir():
         fail(f"canonical template missing from stage: {t}")

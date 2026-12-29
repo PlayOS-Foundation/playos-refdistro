@@ -36,7 +36,7 @@ PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=f5baaff1477d9f93bdbd04f5b04a3ea078244bfa  # S133 store portal CORS/next + portal routes
 PLAYOS_TOOLS_COMMIT=23468e0083014ebb1ef63ee8c2a7a299d8d7d2a3  # S132 delta tooling/publish flow
-PLAYOS_MARKETPLACE_COMMIT=21488d0f2389dd63effc9911b567b8e82a9ad758  # S133 store portal + front page
+PLAYOS_MARKETPLACE_COMMIT=e9371c3df6fa69f6488f0e4c70e6d7cee0f4fbad  # S133 store portal + front page
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

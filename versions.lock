@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=83bbe4284bea83145ff4d28cb4f933df080f5ae8  # S133 store web portal close-out
+PLAYOS_SPEC_COMMIT=9567370e15890b97acef38645235aed723cb48f6  # S133 store web portal close-out
 PLAYOS_PLATFORM_API_COMMIT=33ac09fa6f479fafab597f453986e1a24696e6a7  # S121 playos_store_icon_path + libplayos 0.9.0/minor 9
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
 PLAYOS_INIT_COMMIT=e272920e359d8f525fef0535e72b66018fb42857  # S24 store dirs/seed + clear expected game on pre-frame exit (S119)
@@ -34,9 +34,9 @@ PLAYOS_SAMPLES_COMMIT=7dc7734c1f1aa0b419b75e5f282426a02feae6a2  # S129 C++17 Ray
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
-PLAYOS_CLOUD_COMMIT=f5baaff1477d9f93bdbd04f5b04a3ea078244bfa  # S133 store portal CORS/next + portal routes
+PLAYOS_CLOUD_COMMIT=45cc329aa850f6b24448e1b84ac6fbe4935f5624  # S133 store portal CORS/next + portal routes
 PLAYOS_TOOLS_COMMIT=23468e0083014ebb1ef63ee8c2a7a299d8d7d2a3  # S132 delta tooling/publish flow
-PLAYOS_MARKETPLACE_COMMIT=e9371c3df6fa69f6488f0e4c70e6d7cee0f4fbad  # S133 store portal + front page
+PLAYOS_MARKETPLACE_COMMIT=4af22c0d52755e6cc53f31c562f5445f11dd16cd  # S133 store portal + front page
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

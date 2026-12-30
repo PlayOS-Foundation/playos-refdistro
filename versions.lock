@@ -24,18 +24,18 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=7b6a30b278aa5f4a26c6b028647b7a4f3e0c9e3a  # S125 implementation-ready review + S126 close-out
-PLAYOS_PLATFORM_API_COMMIT=33ac09fa6f479fafab597f453986e1a24696e6a7  # S121 playos_store_icon_path + libplayos 0.9.0/minor 9
+PLAYOS_SPEC_COMMIT=d689badebfe70a3399b10aa844c39efa9bf9aec4  # S125 power/thermal/display runtime close-out
+PLAYOS_PLATFORM_API_COMMIT=c47ecc13a6c88277f8e8878bdcc7485e13a0bdad  # S125 quality recommendation + libplayos 0.10.0/minor 10
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
 PLAYOS_INIT_COMMIT=e272920e359d8f525fef0535e72b66018fb42857  # S24 store dirs/seed + clear expected game on pre-frame exit (S119)
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
 PLAYOS_SHELL_COMMIT=0b984448092c33699fc1728a53860c42f338179d  # S101 Account link QR
-PLAYOS_SAMPLES_COMMIT=7dc7734c1f1aa0b419b75e5f282426a02feae6a2  # S129 C++17 Raylib demo + SDK 0.3.54 sample version bumps
+PLAYOS_SAMPLES_COMMIT=8c6fe2b528eda316bec349c4450a3a41a9adee67  # S125 sdk-reference 1.0.3 adaptive quality/frame pacing
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=20f0dd5ada7284a7168fcc2c72d2152d555587b7  # S126 publisher applications, BFF /publisher, playos-cli client
-PLAYOS_TOOLS_COMMIT=57d3a9ca188cd56d4d155f67abfd4e586064262b  # S126 playos auth + channel/metadata publish
+PLAYOS_TOOLS_COMMIT=d6a843f806baddcfff3602906cb50ac60190eed4  # S125 docs/checker/pkgconfig 0.10.0
 PLAYOS_MARKETPLACE_COMMIT=5b7b863184e736d1254ee2782e1b5e664c9c67ea  # S126 release channels, metadata, audit
 
 # ── Key dependencies ──────────────────────────────────────────────────────

@@ -80,6 +80,9 @@ CAPABILITY_KEYS = (
     "power.tdp",
     "wireless.bluetooth",
     "system.overlay",
+    "input.haptics",
+    "input.hotplug",
+    "input.gyro",
 )
 REQUIRED_CAPABILITIES = ("input.basic", "display.info")
 

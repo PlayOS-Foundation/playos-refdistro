@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=2a2bae03261a46e0704c46ca3fae361eb9989934  # S133 store web portal close-out
+PLAYOS_SPEC_COMMIT=896798f1a1bf02457b12fbe452ce03b4c0695b5a  # S133 store web portal close-out
 PLAYOS_PLATFORM_API_COMMIT=33ac09fa6f479fafab597f453986e1a24696e6a7  # S121 playos_store_icon_path + libplayos 0.9.0/minor 9
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
 PLAYOS_INIT_COMMIT=e272920e359d8f525fef0535e72b66018fb42857  # S24 store dirs/seed + clear expected game on pre-frame exit (S119)

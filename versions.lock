@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=953077636321f8554661f6a2b9b1674ec8f3d819  # S134 cloud saves rollout sprint specified (2026-12-31)
+PLAYOS_SPEC_COMMIT=671d461f339b73dde5623517b8e8d6baf957d89b  # S134 cloud saves rollout reviewed/ready; S135 session sprint (2026-12-31)
 PLAYOS_PLATFORM_API_COMMIT=0281208840976b9aac305d14bbdd1e0317954512  # S127 cloud save slots + libplayos 0.12.0/minor 12
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
 PLAYOS_INIT_COMMIT=244a07ee863d19064928044e7ed98ad74a8af7e7  # S124 Landlock /dev/input read-write for haptics

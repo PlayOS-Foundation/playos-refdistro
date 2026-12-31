@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=d5156f3de9166d6f3c2261df677c36cdb58fdbbf  # S136 cloud definitions provisioning close-out
+PLAYOS_SPEC_COMMIT=3a68c4e262a63f0a4ac4332947ebaa2921d15ffa  # S135 desktop-session readiness review + S136 close-out
 PLAYOS_PLATFORM_API_COMMIT=c1516565bdd3e34eaa02d689c5b89b3ac4f74672  # S136 leaderboard/achievement 10 s HTTP timeouts
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
 PLAYOS_INIT_COMMIT=f20d296d89c9092e68724c21598cda526f538a91  # S134 Landlock /run/resolv.conf read rule for game DNS

@@ -24,18 +24,18 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=2f57f2767a95c34d62ce969e71567c6f54b5d4f3  # S124 readiness review (gamepad haptics/hotplug spec, 2026-12-30)
-PLAYOS_PLATFORM_API_COMMIT=c47ecc13a6c88277f8e8878bdcc7485e13a0bdad  # S125 quality recommendation + libplayos 0.10.0/minor 10
+PLAYOS_SPEC_COMMIT=e8f0490cb28bcff0a49fd61cb2eab045703e4f93  # S124 close-out (gamepad haptics/hotplug, 2026-12-31)
+PLAYOS_PLATFORM_API_COMMIT=620b44e15e457662e1bfeee5b5b3ac59d4e2f573  # S124 controller info/hotplug/haptics + libplayos 0.11.0/minor 11
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
-PLAYOS_INIT_COMMIT=e272920e359d8f525fef0535e72b66018fb42857  # S24 store dirs/seed + clear expected game on pre-frame exit (S119)
+PLAYOS_INIT_COMMIT=244a07ee863d19064928044e7ed98ad74a8af7e7  # S124 Landlock /dev/input read-write for haptics
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
 PLAYOS_SHELL_COMMIT=0b984448092c33699fc1728a53860c42f338179d  # S101 Account link QR
-PLAYOS_SAMPLES_COMMIT=8c6fe2b528eda316bec349c4450a3a41a9adee67  # S125 sdk-reference 1.0.3 adaptive quality/frame pacing
+PLAYOS_SAMPLES_COMMIT=32fc3412f9d0209f4f7d70b01902218944e3dbdb  # S124 controller-visualizer 1.0.2 info/hotplug/haptics
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
-PLAYOS_REFERENCE_DEVICES_COMMIT=d016731323af450f2fc648868c454a324e110c29  # S86/S96/S98/S99 + S100 DRM panic note
+PLAYOS_REFERENCE_DEVICES_COMMIT=c54aa3cc8838c5fc2d86bc81d56d3214f0723c3c  # S124 rog-ally haptics/hotplug capabilities + docs
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=20f0dd5ada7284a7168fcc2c72d2152d555587b7  # S126 publisher applications, BFF /publisher, playos-cli client
-PLAYOS_TOOLS_COMMIT=d6a843f806baddcfff3602906cb50ac60190eed4  # S125 docs/checker/pkgconfig 0.10.0
+PLAYOS_TOOLS_COMMIT=7ef179b29554f094a2df90a413cc3c665a618843  # S124 docs/checker/pkgconfig 0.11.0
 PLAYOS_MARKETPLACE_COMMIT=5b7b863184e736d1254ee2782e1b5e664c9c67ea  # S126 release channels, metadata, audit
 
 # ── Key dependencies ──────────────────────────────────────────────────────

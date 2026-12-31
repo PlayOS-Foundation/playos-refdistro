@@ -24,8 +24,8 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=e4c62eb52cf77a175df82a53ed99066bd70b068c  # S136 reviewed/ready + S134 dev-v0.3.57 release verification
-PLAYOS_PLATFORM_API_COMMIT=59371720cbc44e1b14e4f67bfc1d3326cb813263  # S134 local save crash recovery + libplayos 0.12.0/minor 12
+PLAYOS_SPEC_COMMIT=d5156f3de9166d6f3c2261df677c36cdb58fdbbf  # S136 cloud definitions provisioning close-out
+PLAYOS_PLATFORM_API_COMMIT=c1516565bdd3e34eaa02d689c5b89b3ac4f74672  # S136 leaderboard/achievement 10 s HTTP timeouts
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
 PLAYOS_INIT_COMMIT=f20d296d89c9092e68724c21598cda526f538a91  # S134 Landlock /run/resolv.conf read rule for game DNS
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
@@ -34,8 +34,8 @@ PLAYOS_SAMPLES_COMMIT=10eb7ae7e3c9fb17bdc270f0cbe6088f4acdb211  # cloud-demo 1.0
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=c54aa3cc8838c5fc2d86bc81d56d3214f0723c3c  # S124 rog-ally haptics/hotplug capabilities + docs
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
-PLAYOS_CLOUD_COMMIT=e502a342cf89495eb923cc5387bbb582bf8842b7  # S134 saves VPS runbook, isolation test, saves limits docs
-PLAYOS_TOOLS_COMMIT=7e6e8257258564c50a9b0fe8e34654f7a53f5fe8  # S127 docs/checker/pkgconfig 0.12.0
+PLAYOS_CLOUD_COMMIT=1c627a2d989c08e976b32a75ed218110f3edbcc3  # S136 reconcile script, achievement defaults, docs
+PLAYOS_TOOLS_COMMIT=1c76d1eed39a6dac684c8b1d70c11216bb096552  # S136 manifest validator/schema required cloud fields + docs
 PLAYOS_MARKETPLACE_COMMIT=5b7b863184e736d1254ee2782e1b5e664c9c67ea  # S126 release channels, metadata, audit
 
 # ── Key dependencies ──────────────────────────────────────────────────────

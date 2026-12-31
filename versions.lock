@@ -24,18 +24,18 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=6c634866c11ab2db00a99a1bb5a57163b054474e  # S127 cloud saves readiness review (2026-12-31)
-PLAYOS_PLATFORM_API_COMMIT=620b44e15e457662e1bfeee5b5b3ac59d4e2f573  # S124 controller info/hotplug/haptics + libplayos 0.11.0/minor 11
+PLAYOS_SPEC_COMMIT=168247ac1c7abe5217b895eeb631d57444233a7c  # S127 cloud saves close-out (2026-12-31)
+PLAYOS_PLATFORM_API_COMMIT=0281208840976b9aac305d14bbdd1e0317954512  # S127 cloud save slots + libplayos 0.12.0/minor 12
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
 PLAYOS_INIT_COMMIT=244a07ee863d19064928044e7ed98ad74a8af7e7  # S124 Landlock /dev/input read-write for haptics
 PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
 PLAYOS_SHELL_COMMIT=0b984448092c33699fc1728a53860c42f338179d  # S101 Account link QR
-PLAYOS_SAMPLES_COMMIT=32fc3412f9d0209f4f7d70b01902218944e3dbdb  # S124 controller-visualizer 1.0.2 info/hotplug/haptics
+PLAYOS_SAMPLES_COMMIT=673a0c8f5cdd34a5d7bf4ebd871c036113bf99c0  # S127 cloud-demo 1.0.2 cloud save slot demo
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=c54aa3cc8838c5fc2d86bc81d56d3214f0723c3c  # S124 rog-ally haptics/hotplug capabilities + docs
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
-PLAYOS_CLOUD_COMMIT=20f0dd5ada7284a7168fcc2c72d2152d555587b7  # S126 publisher applications, BFF /publisher, playos-cli client
-PLAYOS_TOOLS_COMMIT=7ef179b29554f094a2df90a413cc3c665a618843  # S124 docs/checker/pkgconfig 0.11.0
+PLAYOS_CLOUD_COMMIT=ef0b6cf1d0a6722f80c4ca61d1e6f400ab6ba01b  # S127 savesd cloud saves service + identity stack wiring
+PLAYOS_TOOLS_COMMIT=7e6e8257258564c50a9b0fe8e34654f7a53f5fe8  # S127 docs/checker/pkgconfig 0.12.0
 PLAYOS_MARKETPLACE_COMMIT=5b7b863184e736d1254ee2782e1b5e664c9c67ea  # S126 release channels, metadata, audit
 
 # ── Key dependencies ──────────────────────────────────────────────────────

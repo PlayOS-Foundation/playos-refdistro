@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=1dc756b4841303bbc8ab1b47ec3641fb28bc8056  # S124 close-out + human-confirmed rumble (2026-12-31)
+PLAYOS_SPEC_COMMIT=6c634866c11ab2db00a99a1bb5a57163b054474e  # S127 cloud saves readiness review (2026-12-31)
 PLAYOS_PLATFORM_API_COMMIT=620b44e15e457662e1bfeee5b5b3ac59d4e2f573  # S124 controller info/hotplug/haptics + libplayos 0.11.0/minor 11
 PLAYOS_RUNTIME_COMMIT=53fc9e1361bac013ad250f3553ed3f907ecb2d64  # S132 GPD1/deltas index verification/apply
 PLAYOS_INIT_COMMIT=244a07ee863d19064928044e7ed98ad74a8af7e7  # S124 Landlock /dev/input read-write for haptics

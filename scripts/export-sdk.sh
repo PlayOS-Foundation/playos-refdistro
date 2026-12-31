@@ -43,7 +43,7 @@ echo "==> Exporting SDK from $OUT"
 # and generated pkg-config files are removed; committed scaffolding (cmake/,
 # scripts/, docs/, pkgconfig/playos.pc) is preserved.
 rm -rf "$SDK/toolchain" "$SDK/lib" "$SDK/include" "$SDK/desktop" \
-       "$SDK/frameworks" "$SDK/share"
+       "$SDK/frameworks" "$SDK/share" "$SDK/session"
 for pc in egl glesv2 gl vulkan wayland-client wayland-egl alsa wayland-protocols; do
     rm -f "$SDK/pkgconfig/$pc.pc"
 done
@@ -611,6 +611,26 @@ if [ -d "$FRAMEWORK" ]; then FW_LIST="raylib"; fi
 if [ -d "$FRAMEWORK_SDL" ]; then FW_LIST="${FW_LIST:+$FW_LIST, }sdl3"; fi
 echo "==> Frameworks: ${FW_LIST:-none}"
 echo "==> Desktop profile: $(ls "$DESKTOP/install/lib" 2>/dev/null | wc -l | tr -d ' ') libplayos file(s)"
+
+# ── Host session payload (Sprint 135; opt-in) ──────────────────────────
+# The desktop-hosted `playos session` runtime (host compositor/shell/overlay/
+# session + host libplayos/raylib/LVGL). Built only when the pinned host deps
+# exist (scripts/build-host-deps.sh) or PLAYOS_EXPORT_SESSION=1 is set, so a
+# release/dev CI runner without /opt/playos-deps still produces a valid bundle.
+SESSION_DEPS="${PLAYOS_DEPS_PREFIX:-/opt/playos-deps}"
+if [ "${PLAYOS_EXPORT_SESSION:-0}" = "1" ] || [ -d "$SESSION_DEPS/lib" ]; then
+    if [ ! -x "$SCRIPT_DIR/build-host-session.sh" ]; then
+        fail "build-host-session.sh missing; cannot build the session payload"
+    fi
+    echo "==> Building host session payload (sdk/session)"
+    PLAYOS_WORKSPACE="${PLAYOS_WORKSPACE:-$WORKSPACE}" \
+    PLAYOS_SDK="$SDK" PLAYOS_DEPS_PREFIX="$SESSION_DEPS" \
+        "$SCRIPT_DIR/build-host-session.sh" >/dev/null \
+        || fail "host session payload build failed (run scripts/build-host-session.sh to see why)"
+    echo "==> Session payload: $(ls "$SDK/session/bin" 2>/dev/null | wc -l | tr -d ' ') binaries, $(du -sh "$SDK/session" | awk '{print $1}')"
+else
+    echo "==> Host session payload skipped (no $SESSION_DEPS; run scripts/build-host-deps.sh or set PLAYOS_EXPORT_SESSION=1)"
+fi
 
 echo "==> SDK ready at $SDK"
 ls "$SDK/include/playos" | wc -l | xargs echo "    headers:"

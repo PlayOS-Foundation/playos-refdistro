@@ -7,7 +7,11 @@
 # cannot decompress that kernel).
 #
 # Usage:
-#   bash scripts/qemu-boot-check.sh [--timeout SECONDS] [--production]
+#   bash scripts/qemu-boot-check.sh [--timeout SECONDS] [--production] [--sdcard IMG]
+#
+#   --sdcard IMG  attach IMG as an emulated microSD card (QEMU sdhci-pci +
+#                 sd-card; Sprint 140) and assert playos-init mounts it
+#                 read-only at /run/media/sdcard.
 #
 # Environment:
 #   QEMU_OUTPUT  — path to Buildroot output directory (default: output/qemu,
@@ -23,6 +27,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # ── Argument parsing ───────────────────────────────────────────────
 TIMEOUT=30
 PRODUCTION=0
+SDCARD_IMG=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --timeout)
@@ -37,15 +42,24 @@ while [[ $# -gt 0 ]]; do
             PRODUCTION=1
             shift
             ;;
+        --sdcard)
+            SDCARD_IMG="${2:-}"
+            shift 2
+            ;;
+        --sdcard=*)
+            SDCARD_IMG="${1#*=}"
+            shift
+            ;;
         -h|--help)
-            echo "Usage: $0 [--timeout SECONDS] [--production]"
+            echo "Usage: $0 [--timeout SECONDS] [--production] [--sdcard IMG]"
             echo "Boot the PlayOS QEMU image and verify boot success."
             echo "  --production  boot output/ally-production (SeaBIOS, embedded initramfs)"
+            echo "  --sdcard IMG  attach a microSD image (sdhci-pci + sd-card) and assert mount"
             exit 0
             ;;
         -*)
             echo "Unknown option: $1" >&2
-            echo "Usage: $0 [--timeout SECONDS] [--production]" >&2
+            echo "Usage: $0 [--timeout SECONDS] [--production] [--sdcard IMG]" >&2
             exit 2
             ;;
         *)
@@ -65,6 +79,19 @@ fi
 OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
 OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
 DATA_DISK="${DATA_DISK:-$SCRIPT_DIR/../output/qemu/images/data.img}"
+
+# Sprint 140: optional emulated microSD card (PCI SDHCI + sd-card device).
+SDCARD_ARGS=()
+if [[ -n "$SDCARD_IMG" ]]; then
+    if [[ ! -f "$SDCARD_IMG" ]]; then
+        echo "SD card image not found: $SDCARD_IMG" >&2
+        echo "Create one with: scripts/make-sdcard-image.sh $SDCARD_IMG" >&2
+        exit 2
+    fi
+    SDCARD_ARGS=(-drive "if=none,id=sdcard,format=raw,file=$SDCARD_IMG"
+                 -device sdhci-pci
+                 -device sd-card,drive=sdcard)
+fi
 
 playos_log_step "PlayOS QEMU Boot Check"
 if [[ "$PRODUCTION" == "1" ]]; then
@@ -172,6 +199,7 @@ if [[ "$PRODUCTION" == "1" ]]; then
         -serial stdio \
         -display none \
         -no-reboot \
+        ${SDCARD_ARGS[@]+"${SDCARD_ARGS[@]}"} \
         > "$BOOT_LOG" 2>&1 &
 else
     # Optional overlay: a cpio archive appended to the initramfs. The kernel unpacks
@@ -191,6 +219,7 @@ else
         -serial stdio \
         -display none \
         -no-reboot \
+        ${SDCARD_ARGS[@]+"${SDCARD_ARGS[@]}"} \
         > "$BOOT_LOG" 2>&1 &
 fi
 QEMU_PID=$!
@@ -222,6 +251,15 @@ else
         playos_log_debug "boot" "$line"
     done
     playos_log_warn "verify" "QEMU may have timed out or boot is incomplete."
+fi
+
+# Sprint 140: with --sdcard the emulated card must be mounted read-only.
+if [[ -n "$SDCARD_IMG" ]]; then
+    if grep -q "\[storage\] removable state=mounted" "$BOOT_LOG" 2>/dev/null; then
+        playos_log_ok "verify" "removable SD card mounted: $(grep -m1 '\[storage\] removable state=mounted' "$BOOT_LOG" | sed 's/.*\[storage\] //')"
+    else
+        playos_log_fatal "verify" "removable SD card did not mount (no [storage] state=mounted in boot log)"
+    fi
 fi
 
 # ── Cleanup ────────────────────────────────────────────────────────

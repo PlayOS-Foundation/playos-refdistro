@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=3a68c4e262a63f0a4ac4332947ebaa2921d15ffa  # S135 desktop-session readiness review + S136 close-out
+PLAYOS_SPEC_COMMIT=16243aea657b63debad543a1b8a2a73f50171017  # S140 removable storage spec + Sprint-140
 PLAYOS_PLATFORM_API_COMMIT=980a8d37a9119f4437e1406841189c6596e7dd3e  # S140 playos_storage_get_removable_path (0.13.0/minor 13)
 PLAYOS_RUNTIME_COMMIT=d62bbeffe9372f62fdb549b48b54dbda5b2a59f9  # S140 EjectRemovable trusted client
 PLAYOS_INIT_COMMIT=86b9b47321e4ca46760cb1600cefde285e660fde  # S140 removable microSD mount/eject + Landlock card rule
@@ -35,7 +35,7 @@ PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=c54aa3cc8838c5fc2d86bc81d56d3214f0723c3c  # S124 rog-ally haptics/hotplug capabilities + docs
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=1c627a2d989c08e976b32a75ed218110f3edbcc3  # S136 reconcile script, achievement defaults, docs
-PLAYOS_TOOLS_COMMIT=1c76d1eed39a6dac684c8b1d70c11216bb096552  # S136 manifest validator/schema required cloud fields + docs
+PLAYOS_TOOLS_COMMIT=64d147169b3f8b7a30ef0f708a6d07ca0280d7ab  # S140 api-reference removable path + 0.13.0 docs
 PLAYOS_MARKETPLACE_COMMIT=5b7b863184e736d1254ee2782e1b5e664c9c67ea  # S126 release channels, metadata, audit
 
 # ── Key dependencies ──────────────────────────────────────────────────────

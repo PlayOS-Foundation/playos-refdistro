@@ -245,7 +245,9 @@ find "$STAGE/sdk" -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/nu
 find "$STAGE/sdk" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete 2>/dev/null || true
 
 mkdir -p "$STAGE/templates"
-cp -a "$TOOLS_DIR/templates/." "$STAGE/templates/"
+# Copy canonical templates without local profile build directories.
+( cd "$TOOLS_DIR/templates" && tar --exclude='*/build-*' --exclude='*/build' \
+    --exclude='*/__pycache__' -cf - . ) | ( cd "$STAGE/templates" && tar -xf - )
 cp "$TOOLS_DIR"/docs/*.md "$STAGE/docs/"
 mkdir -p "$STAGE/docs/licenses/raylib" "$STAGE/docs/licenses/cglm" \
          "$STAGE/docs/licenses/SDL3"

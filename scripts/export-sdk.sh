@@ -614,20 +614,35 @@ echo "==> Desktop profile: $(ls "$DESKTOP/install/lib" 2>/dev/null | wc -l | tr 
 
 # ── Host session payload (Sprint 135; opt-in) ──────────────────────────
 # The desktop-hosted `playos session` runtime (host compositor/shell/overlay/
-# session + host libplayos/raylib/LVGL). Built only when the pinned host deps
-# exist (scripts/build-host-deps.sh) or PLAYOS_EXPORT_SESSION=1 is set, so a
-# release/dev CI runner without /opt/playos-deps still produces a valid bundle.
+# session + host libplayos/raylib/LVGL). Built when the pinned host deps exist
+# (scripts/build-host-deps.sh) AND workspace siblings are present, or when
+# PLAYOS_EXPORT_SESSION=1 explicitly requests it; a release/dev CI runner without
+# /opt/playos-deps or without the full workspace still produces a valid bundle.
 SESSION_DEPS="${PLAYOS_DEPS_PREFIX:-/opt/playos-deps}"
+SESSION_WORKSPACE="${PLAYOS_WORKSPACE:-$WORKSPACE}"
+session_workspace_ready() {
+    for d in playos-compositor playos-shell playos-init playos-runtime playos-platform-api; do
+        [ -d "$SESSION_WORKSPACE/$d" ] || return 1
+    done
+    return 0
+}
 if [ "${PLAYOS_EXPORT_SESSION:-0}" = "1" ] || [ -d "$SESSION_DEPS/lib" ]; then
-    if [ ! -x "$SCRIPT_DIR/build-host-session.sh" ]; then
-        fail "build-host-session.sh missing; cannot build the session payload"
+    if ! session_workspace_ready; then
+        if [ "${PLAYOS_EXPORT_SESSION:-0}" = "1" ]; then
+            fail "host session payload requested (PLAYOS_EXPORT_SESSION=1) but workspace siblings not found at $SESSION_WORKSPACE"
+        fi
+        echo "==> Host session payload skipped (workspace siblings not present at $SESSION_WORKSPACE; standalone bundle export or checkout the full workspace to include sdk/session)"
+    else
+        if [ ! -x "$SCRIPT_DIR/build-host-session.sh" ]; then
+            fail "build-host-session.sh missing; cannot build the session payload"
+        fi
+        echo "==> Building host session payload (sdk/session)"
+        PLAYOS_WORKSPACE="$SESSION_WORKSPACE" \
+        PLAYOS_SDK="$SDK" PLAYOS_DEPS_PREFIX="$SESSION_DEPS" \
+            "$SCRIPT_DIR/build-host-session.sh" >/dev/null \
+            || fail "host session payload build failed (run scripts/build-host-session.sh to see why)"
+        echo "==> Session payload: $(ls "$SDK/session/bin" 2>/dev/null | wc -l | tr -d ' ') binaries, $(du -sh "$SDK/session" | awk '{print $1}')"
     fi
-    echo "==> Building host session payload (sdk/session)"
-    PLAYOS_WORKSPACE="${PLAYOS_WORKSPACE:-$WORKSPACE}" \
-    PLAYOS_SDK="$SDK" PLAYOS_DEPS_PREFIX="$SESSION_DEPS" \
-        "$SCRIPT_DIR/build-host-session.sh" >/dev/null \
-        || fail "host session payload build failed (run scripts/build-host-session.sh to see why)"
-    echo "==> Session payload: $(ls "$SDK/session/bin" 2>/dev/null | wc -l | tr -d ' ') binaries, $(du -sh "$SDK/session" | awk '{print $1}')"
 else
     echo "==> Host session payload skipped (no $SESSION_DEPS; run scripts/build-host-deps.sh or set PLAYOS_EXPORT_SESSION=1)"
 fi

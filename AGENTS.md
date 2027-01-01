@@ -1,6 +1,6 @@
 # AGENTS.md — playos-refdistro
 
-> **Implementation status:** 🟡 Sprints 0-7 Integrated; Sprint 10 installer wired — Build infrastructure complete. Packaged components: `playos-init`, `playos-compositor` (v0.4.0), `playos-platform-api` (0.3.0), `playos-shell` (Sprint 5.5), the trusted in-game overlay (`playos-overlay`, Sprint 7, built from `src/playos-overlay/`), the standalone installer (`playos-installer`, Sprint 10, built from `src/playos-installer/`), and the update fetch helper (`playos-update-fetch`, Sprint 23.3, built from `src/playos-update-fetch/`). wlroots 0.20 is versioned by the pinned Buildroot snapshot. Ally, installer, and QEMU defconfigs are provided. IPC sources live in the `playos-init` repo (cloned to `src/playos-init/ipc/` by `make setup`).
+> **Implementation status (2027-01-01):** 🟢 Buildroot 2027.02-git br2-external with five defconfigs (`playos_ally`, `playos_ally_production`, `playos_qemu_x86_64`, `playos_intel_pc`, `playos_emulator`), kernel 7.4, Mesa 26.3.2, wlroots 0.20, SDL3 3.4.20; packages for `playos-init`, `playos-runtime`, `playos-platform-api`, `playos-compositor`, `playos-shell`, `playos-overlay` (LVGL), `playos-raylib` (+ `playos-raylib-gl43`), `playos-lvgl`, `playos-net`, `playos-bt`, `playos-devd`, `playos-account`, `playos-store-worker`, `playos-update-fetch`, `playos-installer`, `playos-recovery`, `playos-samples`, `playos-device-profile`, `playos-boot`, `playos-sdl3`. `scripts/export-sdk.sh` builds the layered SDK and, when `/opt/playos-deps` exists or `PLAYOS_EXPORT_SESSION=1`, the **Sprint 135** host session payload (`scripts/build-host-deps.sh` + `scripts/build-host-session.sh` → `sdk/session/`); without host deps it warns and skips. `versions.lock` pins Buildroot/kernel/components. `output/ally` builds the local dev image; the Ally currently runs the `dev-s134-r2` verification image (2026-12-31). See `playos-memorymap/STATUS.md` for current state/pins.
 
 This repository is the **reference distribution** — the Buildroot `br2-external` tree that assembles all PlayOS components into a bootable, immutable system image for the ASUS ROG Ally (and QEMU for development). This is where the OS image is built. With two deliberate exceptions, no C code lives here: the trusted in-game overlay client (`src/playos-overlay/`, Sprint 7) and the standalone installer (`src/playos-installer/`, Sprint 10) are reference-distro-specific and are built from source in this repo.
 
@@ -31,6 +31,8 @@ src/
 └── playos-installer/           ← Sprint 10 installer C source (in-repo exception)
 └── playos-update-fetch/        ← Sprint 23.3 HTTP fetch helper (in-repo exception)
 scripts/
+├── build-host-deps.sh          ← host /opt/playos-deps (wlroots 0.20 etc.; S135 session)
+├── build-host-session.sh       ← host session payload → sdk/session (S135)
 ├── gen-ally-usb-image.sh       ← ROG Ally live+installer USB image assembly (S13.7)
 ├── gen-intel-usb-image.sh      ← Intel live+installer USB image assembly (S13.7)
 ├── qemu-update-check.sh        ← Sprint 23.3 fetch helper harness (host + rootfs)

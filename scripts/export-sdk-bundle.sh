@@ -164,6 +164,7 @@ for f in sdk/bin/playos sdk/py/playos_cli/cli.py sdk/scripts/build-device.sh \
          sdk/frameworks-src/cglm/LICENSE sdk/perf/playos_perf.h \
          sdk/tests/cpp_headers.cpp \
          templates/gl-wsi/manifest.json templates/raylib-2d-starter/manifest.json \
+         templates/raylib-recipe/manifest.json \
          docs/sdk.md docs/quickstart.md \
          docs/THIRD_PARTY_NOTICES.md; do
     [ -f "$TOOLS_DIR/$f" ] || fail "playos-tools file missing: $TOOLS_DIR/$f"
@@ -533,7 +534,7 @@ frameworks = [name for name in ("raylib", "sdl3")
 if frameworks != ["raylib", "sdl3"]:
     fail(f"expected raylib+sdl3 frameworks in stage, got {frameworks}")
 canonical_templates = ["gl-wsi", "raylib-game", "raylib-2d-starter",
-                       "cpp-game", "sdl3-game", "vulkan-wsi",
+                       "raylib-recipe", "cpp-game", "sdl3-game", "vulkan-wsi",
                        "rust-game", "zig-game"]
 for t in canonical_templates:
     if not (stage / "templates" / t).is_dir():

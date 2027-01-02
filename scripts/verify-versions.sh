@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # verify-versions.sh — Fail if any required pin in versions.lock is empty or
 # inconsistent with the defconfigs.
 #

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # run-all.sh — Execute all hardware verification checks
 #
 # Runs check-display.sh, check-input.sh, check-audio.sh,

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Validate a PlayOS device-profile.toml and export canonical runtime JSON (Sprint 87).
 
 The exporter mirrors playos-spec/schemas/device-profile-v1.json using only the Python

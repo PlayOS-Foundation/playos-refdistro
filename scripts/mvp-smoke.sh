@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # mvp-smoke.sh — collect on-device evidence for the automatable MVP criteria (S14-T5)
 #
 # Usage:

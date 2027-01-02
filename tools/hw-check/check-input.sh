@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # check-input.sh — Verify controller input devices
 #
 # Checks:

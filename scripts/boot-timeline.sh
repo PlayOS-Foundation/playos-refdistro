@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # boot-timeline.sh — stage-by-stage timeline of the most recent boot.
 #
 # Two sources, because the boot has two halves:

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fake-panic.efi — test payload: resets without returning (panic). */
 #include <efi.h>
 #include <efilib.h>

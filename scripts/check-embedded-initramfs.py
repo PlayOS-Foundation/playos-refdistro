@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Check whether a kernel image embeds a given initramfs (S14-P1).
 
 The Ally boots with the EFI stub and a *compiled-in* command line, so the

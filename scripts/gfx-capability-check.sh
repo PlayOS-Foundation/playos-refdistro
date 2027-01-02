@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # gfx-capability-check.sh — Sprint 55 graphics stack verification on the Ally
 #
 # Usage:

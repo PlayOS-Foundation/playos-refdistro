@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # playos_log.sh — Shared bash logging framework for all PlayOS scripts
 #
 # Usage:

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* playos-install-worker — the screen-less install engine (Sprint 14.5-T3).
  *
  * Spawned by init when the shell drives an install, with the same environment

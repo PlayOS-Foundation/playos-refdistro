@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # check-sdl-framework.sh — assert built images carry the PlayOS SDL3 framework (Sprint 104).
 #
 # Usage:

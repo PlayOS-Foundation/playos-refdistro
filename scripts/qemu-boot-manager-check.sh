@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # qemu-boot-manager-check.sh — exercise playos-boot without a PlayOS image.
 #
 # Builds the manager and three tiny EFI payloads (good/bad/panic), writes them

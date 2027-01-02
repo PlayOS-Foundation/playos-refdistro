@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # sign-update-manifest.sh — detached Ed25519 over a release manifest (S23.2)
 #
 # Usage: sign-update-manifest.sh <manifest.json> [out.sig]

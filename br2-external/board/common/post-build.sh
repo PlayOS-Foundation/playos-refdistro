@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # PlayOS common post-build: write /etc/playos/build-info for every target.
 #
 # Buildroot post-build script — called with $1 = TARGET_DIR.

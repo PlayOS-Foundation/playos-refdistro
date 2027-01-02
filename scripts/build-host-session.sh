@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # build-host-session.sh — build the host glibc PlayOS session runtime payload
 # (Sprint 135): playos-compositor, playos-shell, playos-overlay, playos-session,
 # host libplayos (evdev), host raylib (PLATFORM_PLAYOS ES3 + GL43), host LVGL and

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # PlayOS manifest signing (S12-T8) — development signing
 #
 # Signs a game manifest.json with the PlayOS development Ed25519 key,

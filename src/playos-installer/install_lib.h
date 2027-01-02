@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* install_lib.h — the PlayOS install engine (Sprint 14.5, T1).
  *
  * The engine owns the step sequence and the ordering of destructive work. It has

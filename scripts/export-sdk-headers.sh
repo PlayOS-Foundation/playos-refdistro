@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # export-sdk-headers.sh — package libplayos + optional raylib public headers
 #
 # Produces a headers-only SDK tarball mirroring the layered SDK layout (Sprint 57):

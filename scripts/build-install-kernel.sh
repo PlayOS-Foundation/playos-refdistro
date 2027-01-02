@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # build-install-kernel.sh — build the installed-path kernel (S14-P1)
 #
 # The Ally has no bootloader: the command line is compiled into the kernel, and

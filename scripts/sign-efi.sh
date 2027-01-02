@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # PlayOS EFI signing (S12-T9) — development signing
 #
 # Signs an EFI binary (BOOTX64.EFI) with the PlayOS development EFI

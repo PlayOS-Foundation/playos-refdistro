@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # gen-intel-usb-image.sh — Create a USB-bootable disk image for Intel PC
 #
 # Usage:

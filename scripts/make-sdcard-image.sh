@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # make-sdcard-image.sh — build a small FAT32 microSD image for QEMU (Sprint 140)
 #
 # Usage:

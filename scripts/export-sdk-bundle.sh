@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # export-sdk-bundle.sh — build a self-contained, deterministic PlayOS SDK bundle
 #
 # Usage:
@@ -249,6 +250,12 @@ mkdir -p "$STAGE/templates"
 ( cd "$TOOLS_DIR/templates" && tar --exclude='*/build-*' --exclude='*/build' \
     --exclude='*/__pycache__' -cf - . ) | ( cd "$STAGE/templates" && tar -xf - )
 cp "$TOOLS_DIR"/docs/*.md "$STAGE/docs/"
+cp "$TOOLS_DIR/LICENSE" "$STAGE/LICENSE"
+cp "$TOOLS_DIR/NOTICE" "$STAGE/NOTICE"
+mkdir -p "$STAGE/docs/licenses/PlayOS"
+cp "$TOOLS_DIR/LICENSE" "$STAGE/docs/licenses/PlayOS/LICENSE"
+cp "$TOOLS_DIR/NOTICE" "$STAGE/docs/licenses/PlayOS/NOTICE"
+cp "$TOOLS_DIR/docs/THIRD_PARTY_NOTICES.md" "$STAGE/docs/licenses/PlayOS/THIRD_PARTY_NOTICES.md"
 mkdir -p "$STAGE/docs/licenses/raylib" "$STAGE/docs/licenses/cglm" \
          "$STAGE/docs/licenses/SDL3"
 cp "$RAYLIB_LICENSE" "$STAGE/docs/licenses/raylib/LICENSE"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # qemu-install-check.sh — Headless runtime-install check (Sprint 13.7 T7)
 #
 # Boots the QEMU dev image with playos.install.auto (the same runtime

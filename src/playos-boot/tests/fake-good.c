@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fake-good.efi — test payload: proves it ran, then powers off. */
 #include <efi.h>
 #include <efilib.h>

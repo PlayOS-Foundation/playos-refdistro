@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # gen-ally-usb-image.sh — Create a USB-bootable disk image for ROG Ally
 #
 # Usage:

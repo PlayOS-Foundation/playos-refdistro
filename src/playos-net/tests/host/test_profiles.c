@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * tests/host/test_profiles.c — known-network persistence (Sprint 48)
  *

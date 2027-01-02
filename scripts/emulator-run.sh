@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # emulator-run.sh — boot a device (musl) build in the PlayOS emulator (S15-T7)
 #
 # Installs a built device-profile game onto a `playos-data` disk and boots the

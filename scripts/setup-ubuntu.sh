@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # setup-ubuntu.sh — Prepare a fresh Ubuntu Server LTS machine for PlayOS development
 #
 # Usage:

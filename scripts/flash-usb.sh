@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # flash-usb.sh — Detect USB storage devices, confirm, and dd an image
 #
 # Usage:

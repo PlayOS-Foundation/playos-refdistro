@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # check-device-profile.sh — assert built artifacts carry the expected device profile (Sprint 87).
 #
 # Usage:

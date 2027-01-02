@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # perf-baseline.sh — collect PlayOS performance baseline metrics (S14-T7)
 #
 # Usage:

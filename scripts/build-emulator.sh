@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # build-emulator.sh — deliver a device-profile PlayOS game to the emulator and run it.
 #
 # The device artifact is a musl binary, so there is no emulator-specific build: only

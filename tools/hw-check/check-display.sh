@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # check-display.sh — Verify DRM/KMS display and render nodes
 #
 # Checks:

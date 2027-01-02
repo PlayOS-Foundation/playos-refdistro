@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host tests for the boot-manager decision logic (Sprint 46). */
 #include "boot_logic.h"
 

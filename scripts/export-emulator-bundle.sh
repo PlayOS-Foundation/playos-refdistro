@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # export-emulator-bundle.sh — package a built emulator payload for playos sdk fetch-emulator (S123).
 #
 # Usage:

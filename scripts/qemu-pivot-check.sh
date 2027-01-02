@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # qemu-pivot-check.sh — Exercise the A/B slot pivot and forced rollback in QEMU
 #
 # Builds a synthetic installed disk (GPT with ESP, playos-a, playos-b,

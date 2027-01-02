@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # build-host-deps.sh — Build the pinned native Wayland/wlroots dependency stack
 #                       required for HOST-NATIVE builds of playos-compositor and
 #                       playos-shell.

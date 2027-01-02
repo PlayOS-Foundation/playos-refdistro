@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /**
  * Minimal LVGL configuration for the PlayOS shell (Sprint 18, Path 1).
  *

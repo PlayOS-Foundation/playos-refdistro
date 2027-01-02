@@ -111,3 +111,9 @@ Device profile selection (Sprint 87) is checked by the same script: every defcon
 select its intended profile (`rog-ally` for Ally dev/production, `generic-desktop` for
 QEMU/emulator/Intel), exported at build time to `/usr/share/playos/device-profile.json` plus
 a SHA-256 sidecar. Run `make device-profile-test` for the exporter/fixture host tests.
+
+## License
+
+See also [`docs/licensing.md`](docs/licensing.md) for Buildroot legal-info/source-offer, firmware and dev-key notes.
+
+Licensed under **MIT** — see [`LICENSE`](LICENSE): for PlayOS-authored source; upstream Buildroot/kernel/firmware/toolchain components keep their own licenses — see THIRD_PARTY_NOTICES.md.

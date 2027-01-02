@@ -38,3 +38,4 @@ gen/
 *.log
 build_host/
 output/
+src/playos-net/build-host/

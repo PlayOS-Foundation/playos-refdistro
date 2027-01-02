@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_bt_json.c — host tests for playos-bt protocol helpers (Sprint 99)
  */

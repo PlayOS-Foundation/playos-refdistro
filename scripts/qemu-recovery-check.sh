@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # qemu-recovery-check.sh — S14 F3: recovery must render with no accelerated GPU.
 #
 # Boots the QEMU dev image with QEMU's cirrus VGA, for which this kernel has no

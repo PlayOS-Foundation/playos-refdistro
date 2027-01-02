@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # write-update-manifest.sh — describe a published update bundle (S23.2)
 #
 # Usage: write-update-manifest.sh <bundle> <version> <channel> <bundle-url> <out.json>

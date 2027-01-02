@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* install_lib.c — the PlayOS install engine (Sprint 14.5, T1).
  *
  * The step bodies are the pre-14.5 installer's, moved verbatim where possible so

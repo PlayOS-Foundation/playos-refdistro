@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # qemu-boot-check.sh — Boot PlayOS image in QEMU and verify boot success
 #
 # Default (development/QEMU defconfig): boots via OVMF with a separate

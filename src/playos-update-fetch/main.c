@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * playos-update-fetch — the only HTTP client in PlayOS (Sprint 23.3)
  *

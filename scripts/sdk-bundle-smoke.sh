@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # sdk-bundle-smoke.sh — exported-SDK smoke for a standalone PlayOS SDK bundle (Sprint 122).
 #
 # Usage:

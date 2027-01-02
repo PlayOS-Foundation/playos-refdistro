@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # check-storage.sh — Verify NVMe and block storage devices
 #
 # Checks:

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # embed-update-key.sh — regenerate playos-init's embedded update public key (S23.1)
 #
 # The verifier must not read a key from the filesystem, so the public half is

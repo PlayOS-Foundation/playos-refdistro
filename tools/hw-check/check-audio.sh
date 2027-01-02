@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # check-audio.sh — Verify audio hardware and playback
 #
 # Checks:

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # qemu-update-e2e.sh — internet-update policy end to end in a QEMU guest (S23.4)
 #
 # Boots the QEMU dev image with user networking and a prepared playos-data

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # scan-artifacts.sh — fail if test/CI artifacts contain credentials.
 #
 # Usage: scripts/scan-artifacts.sh [DIR]

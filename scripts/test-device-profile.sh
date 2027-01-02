@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # test-device-profile.sh — host tests for the Sprint 87 device-profile lane.
 #
 # Exercises the stdlib exporter/validator against the reference profiles and

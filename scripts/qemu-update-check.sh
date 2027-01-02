@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # qemu-update-check.sh — exercise the update fetch helper (Sprint 23.3, T8)
 #
 # The helper is the only HTTP client and reports over the trusted control

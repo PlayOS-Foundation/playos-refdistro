@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # gen-update-key.sh — generate the development update-signing keypair (S23.1)
 #
 # Writes, in the same shape as the game-manifest dev key:

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # create-update-bundle.sh — Build a dev-signed PlayOS update bundle (.playosb)
 #
 # Usage:

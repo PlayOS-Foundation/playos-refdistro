@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host unit tests for playos-devd helpers. */
 #include "devd.h"
 #include "sha256.h"

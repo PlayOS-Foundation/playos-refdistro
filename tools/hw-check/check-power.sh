@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # check-power.sh — Verify battery, AC, and thermal reporting
 #
 # Checks:

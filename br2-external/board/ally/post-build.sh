@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # PlayOS production post-build lint (S12-T7)
 #
 # Buildroot post-build script — called with $1 = TARGET_DIR.

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # export-sdk.sh — populate the playos-tools SDK tree from a Buildroot output.
 #
 # Usage:
@@ -37,6 +38,17 @@ PERF_HEADER="$TOOLS/sdk/perf/playos_perf.h"
 command -v pkg-config >/dev/null 2>&1 || fail "pkg-config is required on the host"
 
 echo "==> Exporting SDK from $OUT"
+# PlayOS license/notices travel with the exported SDK (Sprint 154).
+if [ -f "$TOOLS/LICENSE" ]; then
+    mkdir -p "$SDK/licenses/PlayOS"
+    cp "$TOOLS/LICENSE" "$SDK/licenses/PlayOS/LICENSE"
+    if [ -f "$TOOLS/NOTICE" ]; then cp "$TOOLS/NOTICE" "$SDK/licenses/PlayOS/NOTICE"; fi
+    if [ -f "$TOOLS/THIRD_PARTY_NOTICES.md" ]; then
+        cp "$TOOLS/THIRD_PARTY_NOTICES.md" "$SDK/licenses/PlayOS/THIRD_PARTY_NOTICES.md"
+    elif [ -f "$TOOLS/docs/THIRD_PARTY_NOTICES.md" ]; then
+        cp "$TOOLS/docs/THIRD_PARTY_NOTICES.md" "$SDK/licenses/PlayOS/THIRD_PARTY_NOTICES.md"
+    fi
+fi
 # Fresh each run: Buildroot's sysroot files are read-only, so a plain re-copy onto
 # them fails with "Permission denied" rather than replacing them. Re-running the
 # export has to work - it is how the SDK is refreshed. Only generated directories

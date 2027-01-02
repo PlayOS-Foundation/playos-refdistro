@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fake-bad.efi — test payload: StartImage returns an error. */
 #include <efi.h>
 #include <efilib.h>

@@ -24,12 +24,12 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=e918198225d6ec38e107a56bb796611bdc29f6c4  # S140 production build note + S97/S175 docs
+PLAYOS_SPEC_COMMIT=117ddb65c6af84bb1a04f02809819d5032defd51  # S140 QEMU ext4 note
 PLAYOS_PLATFORM_API_COMMIT=4eda928d0534e02d63eee0a1d30601bda344c169  # S140 playos_storage_get_removable_path (0.13.0/minor 13)
 PLAYOS_RUNTIME_COMMIT=9d596b2ffa7a0974dc532bdec4a877f4f830c958  # S140 EjectRemovable trusted client
 PLAYOS_INIT_COMMIT=8fca4c7f7f89e7ce24826dfe2aebc53e841fd3aa  # removable mount fix + post-resume gateway ARP probe
 PLAYOS_COMPOSITOR_COMMIT=5e78dd5d3bacf314044049f60f523fc60103824c  # S89 profile reserved-button mapping + boot splash
-PLAYOS_SHELL_COMMIT=1205462a075feac3972eab05306602c98376a2c4  # jar_xm clamp + start suspended behind game
+PLAYOS_SHELL_COMMIT=c4a4d9cc4437c51c0b5f4a4caa52162cd446f447  # installer_confirm probe fix + CI pinning
 PLAYOS_SAMPLES_COMMIT=8085cb42afb77cb7ef2d4474d6b3614ffc9c9c2e  # audio reopen on resume + jar_xm clamp
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d810e842b336c0c657f9c88ab00f4bd90a874332  # S124 rog-ally haptics/hotplug capabilities + docs

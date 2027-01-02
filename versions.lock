@@ -35,7 +35,7 @@ PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d810e842b336c0c657f9c88ab00f4bd90a874332  # S124 rog-ally haptics/hotplug capabilities + docs
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
 PLAYOS_CLOUD_COMMIT=d832cc7236304a1f87ce02dc3eaeb03f80f83097  # S136 reconcile script, achievement defaults, docs
-PLAYOS_TOOLS_COMMIT=c49527e81faf7c40cbf604d71d15f9a109424972  # P3-S2 session doc shell smoke harness
+PLAYOS_TOOLS_COMMIT=912cbe2281522c167a934cb5ac16324a06bd7e2b  # playos-dev smoke suite min_fps 0.5 (P4-S3)
 PLAYOS_MARKETPLACE_COMMIT=3969c760d1fbce0b71dea477e10f4a08c3aeea58  # S126 release channels, metadata, audit
 
 # ── Key dependencies ──────────────────────────────────────────────────────

@@ -158,8 +158,8 @@ define PLAYOS_SAMPLES_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-audio-module/manifest.json
 	$(INSTALL) -D -m 0644 $(@D)/audio-module/assets/icon.png \
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-audio-module/assets/icon.png
-	$(INSTALL) -D -m 0644 $(@D)/audio-module/resources/mini1111.xm \
-		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-audio-module/resources/mini1111.xm
+	$(INSTALL) -D -m 0644 $(@D)/audio-module/resources/demo.mod \
+		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-audio-module/resources/demo.mod
 
 	$(INSTALL) -D -m 0755 $(@D)/bullet-hell/bin/game \
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-bullet-hell/bin/game
@@ -227,8 +227,8 @@ define PLAYOS_SAMPLES_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-cel-shading/manifest.json
 	$(INSTALL) -D -m 0644 $(@D)/cel-shading/assets/icon.png \
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-cel-shading/assets/icon.png
-	$(INSTALL) -D -m 0644 $(@D)/cel-shading/resources/old_car_new.glb \
-		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-cel-shading/resources/old_car_new.glb
+	$(INSTALL) -D -m 0644 $(@D)/cel-shading/resources/playos_car.glb \
+		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-cel-shading/resources/playos_car.glb
 	$(INSTALL) -D -m 0644 $(@D)/cel-shading/resources/cel.vs \
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-cel-shading/resources/cel.vs
 	$(INSTALL) -D -m 0644 $(@D)/cel-shading/resources/cel.fs \
@@ -267,10 +267,6 @@ define PLAYOS_SAMPLES_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/assets/icon.png
 	$(INSTALL) -D -m 0644 $(@D)/metracker/resources/mods/demo.mod \
 		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/resources/mods/demo.mod
-	$(INSTALL) -D -m 0644 $(@D)/metracker/resources/mods/the_cure_for_sanity.mod \
-		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/resources/mods/the_cure_for_sanity.mod
-	$(INSTALL) -D -m 0644 $(@D)/metracker/resources/mods/axelf.mod \
-		$(TARGET_DIR)/usr/share/playos/games/com.playos.sample-metracker/resources/mods/axelf.mod
 
 	if [ "$(BR2_PACKAGE_LIBGLVND)" = "y" ]; then \
 		$(INSTALL) -D -m 0755 $(@D)/gl-wsi-demo/bin/game \

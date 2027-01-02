@@ -60,11 +60,14 @@ cmake -S "$WORKSPACE/playos-platform-api" -B "$BUILD/platform-api" \
 cmake --build "$BUILD/platform-api" -j"$NPROC" --target playos >/dev/null
 cmake --install "$BUILD/platform-api" >/dev/null
 
+IPC_DIR="$WORKSPACE/playos-init/ipc"
+[ -d "$IPC_DIR" ] || IPC_DIR="$WORKSPACE/playos-refdistro/src/playos-init/ipc"
+
 # ── 2. Host runtime static libs (trusted control + shared store) ────────────
 log "building host playos-runtime (libplayos-trusted, libplayos-store)"
 cmake -S "$WORKSPACE/playos-runtime" -B "$BUILD/runtime" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DPLAYOS_IPC_DIR="$WORKSPACE/playos-refdistro/src/playos-init/ipc" >/dev/null
+    -DPLAYOS_IPC_DIR="$IPC_DIR" >/dev/null
 cmake --build "$BUILD/runtime" -j"$NPROC" --target playos-trusted playos-store >/dev/null
 cp -f "$BUILD/runtime/libplayos-trusted.a" "$OUT/lib/"
 cp -f "$BUILD/runtime/libplayos-store.a" "$OUT/lib/"

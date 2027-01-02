@@ -24,19 +24,19 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=555bca26f1e8222efa1e2696f9a908e1116ed12f  # P1-S7 shell spec truth fixes
-PLAYOS_PLATFORM_API_COMMIT=980a8d37a9119f4437e1406841189c6596e7dd3e  # S140 playos_storage_get_removable_path (0.13.0/minor 13)
-PLAYOS_RUNTIME_COMMIT=d62bbeffe9372f62fdb549b48b54dbda5b2a59f9  # S140 EjectRemovable trusted client
-PLAYOS_INIT_COMMIT=86b9b47321e4ca46760cb1600cefde285e660fde  # S140 removable microSD mount/eject + Landlock card rule
-PLAYOS_COMPOSITOR_COMMIT=1d8ea05c0bba48bb037da9391576ad3c27195cf7  # S89 profile reserved-button mapping + boot splash
-PLAYOS_SHELL_COMMIT=1efc6684c1d9223b6f4a9709cc5f8ab835f9522c  # P2-S3 motion + contrast pass
-PLAYOS_SAMPLES_COMMIT=f703fd391217482193a1b91f74a6be435024ed30  # S130: sdk-reference locale fixture
+PLAYOS_SPEC_COMMIT=a9055b9ca5729f560eb65d637efaf919265e5f53  # P1-S7 shell spec truth fixes
+PLAYOS_PLATFORM_API_COMMIT=4eda928d0534e02d63eee0a1d30601bda344c169  # S140 playos_storage_get_removable_path (0.13.0/minor 13)
+PLAYOS_RUNTIME_COMMIT=9d596b2ffa7a0974dc532bdec4a877f4f830c958  # S140 EjectRemovable trusted client
+PLAYOS_INIT_COMMIT=50f9bd67ffc5f52b4409caa11348998e642c62ea  # S140 removable microSD mount/eject + Landlock card rule
+PLAYOS_COMPOSITOR_COMMIT=5e78dd5d3bacf314044049f60f523fc60103824c  # S89 profile reserved-button mapping + boot splash
+PLAYOS_SHELL_COMMIT=cef0db36642f4b07393867fb9151c9bcc0c02add  # P2-S3 motion + contrast pass
+PLAYOS_SAMPLES_COMMIT=769fcd6b47bc3b6b1ad29ca532bce7ad86336367  # S130: sdk-reference locale fixture
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
-PLAYOS_REFERENCE_DEVICES_COMMIT=c54aa3cc8838c5fc2d86bc81d56d3214f0723c3c  # S124 rog-ally haptics/hotplug capabilities + docs
+PLAYOS_REFERENCE_DEVICES_COMMIT=d810e842b336c0c657f9c88ab00f4bd90a874332  # S124 rog-ally haptics/hotplug capabilities + docs
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
-PLAYOS_CLOUD_COMMIT=1c627a2d989c08e976b32a75ed218110f3edbcc3  # S136 reconcile script, achievement defaults, docs
-PLAYOS_TOOLS_COMMIT=64d147169b3f8b7a30ef0f708a6d07ca0280d7ab  # S140 api-reference removable path + 0.13.0 docs
-PLAYOS_MARKETPLACE_COMMIT=5b7b863184e736d1254ee2782e1b5e664c9c67ea  # S126 release channels, metadata, audit
+PLAYOS_CLOUD_COMMIT=d832cc7236304a1f87ce02dc3eaeb03f80f83097  # S136 reconcile script, achievement defaults, docs
+PLAYOS_TOOLS_COMMIT=ade83b43e6024e3513c3d95544fe816a4677dfaa  # S140 api-reference removable path + 0.13.0 docs
+PLAYOS_MARKETPLACE_COMMIT=3969c760d1fbce0b71dea477e10f4a08c3aeea58  # S126 release channels, metadata, audit
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

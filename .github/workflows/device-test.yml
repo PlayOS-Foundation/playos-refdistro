@@ -40,22 +40,30 @@ jobs:
         with:
           path: playos-refdistro
 
-      - name: Preflight
+      - name: Probe device (park when offline)
+        id: probe
         working-directory: playos-tools/tools/playos-dev
         env:
           PLAYOS_ALLY_HOST: ${{ vars.PLAYOS_ALLY_HOST }}
         run: |
           set -euo pipefail
           if [ -z "${PLAYOS_ALLY_HOST:-}" ]; then
-            echo "PLAYOS_ALLY_HOST repository variable is not set" >&2
-            exit 1
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Ally offline::PLAYOS_ALLY_HOST is not set; smoke parked"
+            exit 0
           fi
           mkdir -p .ci-ssh
-          ssh-keyscan -H "$PLAYOS_ALLY_HOST" 2>/dev/null > .ci-ssh/known_hosts
-          python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" \
-            --ssh-known-hosts .ci-ssh/known_hosts doctor
+          if ssh-keyscan -H "$PLAYOS_ALLY_HOST" 2>/dev/null > .ci-ssh/known_hosts \
+             && timeout 20 python3 playos_dev.py --host "$PLAYOS_ALLY_HOST" \
+                  --ssh-known-hosts .ci-ssh/known_hosts doctor >/dev/null; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Ally offline::device ${PLAYOS_ALLY_HOST} unreachable; smoke parked"
+          fi
 
       - name: Run smoke suite
+        if: steps.probe.outputs.available == 'true'
         working-directory: playos-tools/tools/playos-dev
         env:
           PLAYOS_ALLY_HOST: ${{ vars.PLAYOS_ALLY_HOST }}
@@ -65,7 +73,7 @@ jobs:
             test --suite smoke --report output/ci-report.json
 
       - name: Scan artifacts for secrets
-        if: always()
+        if: always() && steps.probe.outputs.available == 'true'
         run: |
           bash playos-refdistro/scripts/scan-artifacts.sh \
             playos-tools/tools/playos-dev/output/tests

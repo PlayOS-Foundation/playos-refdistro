@@ -3222,9 +3222,30 @@ settings_profile_path(char *out, size_t outsz)
     snprintf(out, outsz, "/data/profiles/%s/settings/settings.json", active);
 }
 
-static cJSON *
-settings_parse_file(const char *path)
+static uint32_t
+settings_crc32(const void *data, size_t len)
 {
+    const unsigned char *p = data;
+    uint32_t crc = 0xFFFFFFFFu;
+
+    for (size_t i = 0; i < len; i++) {
+        crc ^= p[i];
+        for (int b = 0; b < 8; b++)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)(-(int32_t)(crc & 1u)));
+    }
+    return ~crc;
+}
+
+/* Load the settings payload: the shell stores settings in a playos-store
+ * envelope ({"format":"playos-store","data":{...}}), while legacy/hand-made
+ * files are flat JSON. Return the payload object (owned by the caller). */
+static cJSON *
+settings_read_payload(const char *path)
+{
+    cJSON *root;
+    cJSON *fmt;
+    cJSON *data;
+
     FILE *f = fopen(path, "rb");
     if (!f)
         return NULL;
@@ -3232,7 +3253,18 @@ settings_parse_file(const char *path)
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[n] = '\0';
-    return cJSON_Parse(buf);
+    root = cJSON_Parse(buf);
+    if (!root)
+        return NULL;
+    fmt = cJSON_GetObjectItemCaseSensitive(root, "format");
+    data = cJSON_GetObjectItemCaseSensitive(root, "data");
+    if (cJSON_IsString(fmt) && strcmp(fmt->valuestring, "playos-store") == 0 &&
+        cJSON_IsObject(data)) {
+        cJSON *payload = cJSON_Duplicate(data, 1);
+        cJSON_Delete(root);
+        return payload;
+    }
+    return root;
 }
 
 static cJSON *
@@ -3243,11 +3275,11 @@ settings_parse(void)
         "reduce_motion", "ui_sounds", "favorites"
     };
     char ppath[400];
-    cJSON *root = settings_parse_file(SETTINGS_PATH);
+    cJSON *root = settings_read_payload(SETTINGS_PATH);
     cJSON *prof;
 
     settings_profile_path(ppath, sizeof(ppath));
-    prof = settings_parse_file(ppath);
+    prof = settings_read_payload(ppath);
     if (prof) {
         if (!root)
             root = cJSON_CreateObject();
@@ -3270,12 +3302,28 @@ settings_parse(void)
 }
 
 static int
-settings_write_to(const char *path, cJSON *root)
+settings_write_to(const char *path, cJSON *payload)
 {
-    char *txt = cJSON_PrintUnformatted(root);
+    char *txt = cJSON_PrintUnformatted(payload);
     char tmp[512];
+    char *env = NULL;
     if (!txt)
         return -1;
+    {
+        size_t tlen = strlen(txt);
+        uint32_t crc = settings_crc32(txt, tlen);
+        size_t cap = tlen + 128;
+        env = malloc(cap);
+        if (!env) {
+            free(txt);
+            return -1;
+        }
+        snprintf(env, cap,
+                 "{\"format\":\"playos-store\",\"v\":1,"
+                 "\"crc32\":\"%08x\",\"data\":%s}", crc, txt);
+        free(txt);
+        txt = env;
+    }
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) {
@@ -3432,7 +3480,7 @@ op_config_set(client_t *c, int id, cJSON *args)
         snprintf(target, sizeof(target), "%s", SETTINGS_PATH);
     else
         settings_profile_path(target, sizeof(target));
-    cJSON *root = settings_parse_file(target);
+    cJSON *root = settings_read_payload(target);
     int created = 0;
     if (!root) {
         root = cJSON_CreateObject();

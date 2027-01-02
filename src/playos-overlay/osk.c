@@ -53,8 +53,16 @@ struct osk_state {
     int          pending_cancel;
     char         out[PLAYOS_TEXT_MAX];
 
-    /* Controller state, refreshed by osk_set_input() each frame. */
-    int          a, b, up, down, left, right;
+    /* Latched controller key events (P4-S5). The overlay's poll_input()
+     * reports one-frame press edges while LVGL samples keypad indev every
+     * ~33 ms, so a short press could be missed entirely. Latch each edge into
+     * a small queue; keypad_read_cb emits one PRESSED + RELEASED pair per key
+     * so every tap registers regardless of LVGL's read cadence. */
+    uint32_t     keyq[16];
+    int          keyq_head;
+    int          keyq_tail;
+    int          key_release_pending;
+    uint32_t     last_key;
 };
 
 static struct osk_state g;
@@ -125,26 +133,38 @@ ptr_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 static void
 keypad_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
-    static uint32_t last_key;
-
     (void)indev;
 
-    if (g.left || g.up)
-        data->key = LV_KEY_LEFT;
-    else if (g.right || g.down)
-        data->key = LV_KEY_RIGHT;
-    else if (g.a)
-        data->key = LV_KEY_ENTER;
-    else if (g.b)
-        data->key = LV_KEY_ESC;
-    else {
-        data->key   = last_key;
+    if (g.key_release_pending) {
+        data->key   = g.last_key;
         data->state = LV_INDEV_STATE_RELEASED;
+        g.key_release_pending = 0;
         return;
     }
+    if (g.keyq_head != g.keyq_tail) {
+        uint32_t key = g.keyq[g.keyq_head];
+        g.keyq_head = (g.keyq_head + 1) %
+                      (int)(sizeof(g.keyq) / sizeof(g.keyq[0]));
+        g.last_key = key;
+        data->key   = key;
+        data->state = LV_INDEV_STATE_PRESSED;
+        g.key_release_pending = 1;
+        return;
+    }
+    data->key   = g.last_key;
+    data->state = LV_INDEV_STATE_RELEASED;
+}
 
-    last_key    = data->key;
-    data->state = LV_INDEV_STATE_PRESSED;
+static void
+osk_push_key(uint32_t key)
+{
+    int next = (g.keyq_tail + 1) %
+               (int)(sizeof(g.keyq) / sizeof(g.keyq[0]));
+
+    if (next == g.keyq_head)
+        return;
+    g.keyq[g.keyq_tail] = key;
+    g.keyq_tail = next;
 }
 
 /* ── LVGL events ────────────────────────────────────────────────────── */
@@ -278,6 +298,9 @@ osk_show(int w, int h, const char *prompt, uint32_t max_len, int masked)
     g.pending_commit  = 0;
     g.pending_cancel  = 0;
     g.out[0]          = '\0';
+    g.keyq_head       = 0;
+    g.keyq_tail       = 0;
+    g.key_release_pending = 0;
 
     lv_label_set_text(g.prompt_label,
                       (prompt && prompt[0]) ? prompt : "Enter text");
@@ -306,6 +329,9 @@ osk_hide(void)
     g.pending_changed = 0;
     g.pending_commit  = 0;
     g.pending_cancel  = 0;
+    g.keyq_head       = 0;
+    g.keyq_tail       = 0;
+    g.key_release_pending = 0;
     TraceLog(LOG_INFO, "OSK: lowered");
 }
 
@@ -318,7 +344,14 @@ osk_visible(void)
 void
 osk_set_input(int a, int b, int up, int down, int left, int right)
 {
-    g.a = a; g.b = b; g.up = up; g.down = down; g.left = left; g.right = right;
+    if (left || up)
+        osk_push_key(LV_KEY_LEFT);
+    if (right || down)
+        osk_push_key(LV_KEY_RIGHT);
+    if (a)
+        osk_push_key(LV_KEY_ENTER);
+    if (b)
+        osk_push_key(LV_KEY_ESC);
 }
 
 void

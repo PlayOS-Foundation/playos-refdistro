@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=c4dd7a2c0f762713a2298ee1d8f84958fae49213  # S97 dev-v0.3.59 resume validation
+PLAYOS_SPEC_COMMIT=a2a21a97ff0f6e5f000822413bb8508a04e6d18f  # P4-S5 overlay OSK input spec note
 PLAYOS_PLATFORM_API_COMMIT=4eda928d0534e02d63eee0a1d30601bda344c169  # S140 playos_storage_get_removable_path (0.13.0/minor 13)
 PLAYOS_RUNTIME_COMMIT=9d596b2ffa7a0974dc532bdec4a877f4f830c958  # S140 EjectRemovable trusted client
 PLAYOS_INIT_COMMIT=ecb1d4d01919f79570736cf12e493018054e05f8  # gateway ARP probe retry after resume

@@ -24,7 +24,7 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=a9055b9ca5729f560eb65d637efaf919265e5f53  # P1-S7 shell spec truth fixes
+PLAYOS_SPEC_COMMIT=aedc77751ac14fb8b7893e9eaef6f55bdb784b3f  # S175 marketplace storefront maturity spec (Lane Z)
 PLAYOS_PLATFORM_API_COMMIT=4eda928d0534e02d63eee0a1d30601bda344c169  # S140 playos_storage_get_removable_path (0.13.0/minor 13)
 PLAYOS_RUNTIME_COMMIT=9d596b2ffa7a0974dc532bdec4a877f4f830c958  # S140 EjectRemovable trusted client
 PLAYOS_INIT_COMMIT=1bbab27dcbab154d0988ebc90169cf1b267801c5  # session: TerminateGame emits GameExited (P4-S1)
@@ -34,9 +34,9 @@ PLAYOS_SAMPLES_COMMIT=769fcd6b47bc3b6b1ad29ca532bce7ad86336367  # S130: sdk-refe
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d810e842b336c0c657f9c88ab00f4bd90a874332  # S124 rog-ally haptics/hotplug capabilities + docs
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
-PLAYOS_CLOUD_COMMIT=d832cc7236304a1f87ce02dc3eaeb03f80f83097  # S136 reconcile script, achievement defaults, docs
+PLAYOS_CLOUD_COMMIT=c18ed8281d99f2e4f8df22d0f6e4c550369e4d5f  # web: configurable session cookie domain
 PLAYOS_TOOLS_COMMIT=912cbe2281522c167a934cb5ac16324a06bd7e2b  # playos-dev smoke suite min_fps 0.5 (P4-S3)
-PLAYOS_MARKETPLACE_COMMIT=3969c760d1fbce0b71dea477e10f4a08c3aeea58  # S126 release channels, metadata, audit
+PLAYOS_MARKETPLACE_COMMIT=72fb6d094e9d6d29131a81ba113a5c7e8e326a8a  # marketplace: pre-launch store gate
 
 # ── Key dependencies ──────────────────────────────────────────────────────
 # NOTE: wlroots, Mesa, wayland, libdrm, libinput, libxkbcommon, gcc, and musl

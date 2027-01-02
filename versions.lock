@@ -24,13 +24,13 @@ LINUX_SOURCE=https://cdn.kernel.org/pub/linux/kernel/v7.x/
 LINUX_SHA256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
 
 # ── PlayOS components ─────────────────────────────────────────────────────
-PLAYOS_SPEC_COMMIT=aedc77751ac14fb8b7893e9eaef6f55bdb784b3f  # S175 marketplace storefront maturity spec (Lane Z)
+PLAYOS_SPEC_COMMIT=8b656b05764fd082121c1032a83cf94086f9ef63  # S97 s2idle re-validation + S175 spec
 PLAYOS_PLATFORM_API_COMMIT=4eda928d0534e02d63eee0a1d30601bda344c169  # S140 playos_storage_get_removable_path (0.13.0/minor 13)
 PLAYOS_RUNTIME_COMMIT=9d596b2ffa7a0974dc532bdec4a877f4f830c958  # S140 EjectRemovable trusted client
-PLAYOS_INIT_COMMIT=1bbab27dcbab154d0988ebc90169cf1b267801c5  # session: TerminateGame emits GameExited (P4-S1)
+PLAYOS_INIT_COMMIT=8f9ea02237a9f79826f3df83dae0f01c56139d56  # removable mount verification + log dedupe
 PLAYOS_COMPOSITOR_COMMIT=5e78dd5d3bacf314044049f60f523fc60103824c  # S89 profile reserved-button mapping + boot splash
-PLAYOS_SHELL_COMMIT=5001ebba126a1d8c887e0bc3fb423d1a8b2d3f82  # P4-S1 extended/lifecycle smoke + splash marker
-PLAYOS_SAMPLES_COMMIT=769fcd6b47bc3b6b1ad29ca532bce7ad86336367  # S130: sdk-reference locale fixture
+PLAYOS_SHELL_COMMIT=1205462a075feac3972eab05306602c98376a2c4  # jar_xm clamp + start suspended behind game
+PLAYOS_SAMPLES_COMMIT=8085cb42afb77cb7ef2d4474d6b3614ffc9c9c2e  # audio reopen on resume + jar_xm clamp
 PLAYOS_SAMPLES_SOURCE=https://github.com/PlayOS-Foundation/playos-samples
 PLAYOS_REFERENCE_DEVICES_COMMIT=d810e842b336c0c657f9c88ab00f4bd90a874332  # S124 rog-ally haptics/hotplug capabilities + docs
 PLAYOS_REFERENCE_DEVICES_SOURCE=https://github.com/PlayOS-Foundation/playos-reference-devices
